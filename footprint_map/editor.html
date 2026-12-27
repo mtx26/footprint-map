@@ -304,7 +304,7 @@ async function look() {
 }
 async function measure(o) { // the bend of the lens from the straight lines clicked
   if (!o.lines?.length) { delete o.lines; delete o.distortion; delete lens[o.id] }
-  else { const r = await api("POST", "/api/straighten", { lines: o.lines, image: o.image }); lens[o.id] = r; if (r.distortion) o.distortion = r.distortion; else delete o.distortion }
+  else { const r = await api("POST", "/api/straighten", { lines: o.lines, image: o.image, centre: o.centre }); lens[o.id] = r; if (r.distortion) o.distortion = r.distortion; else delete o.distortion }
   changed(); panel();
 }
 function click(ev) { // a click in the image of the camera: a point of a straight line, or the first half of a point of the plan

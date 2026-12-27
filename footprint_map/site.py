@@ -110,7 +110,7 @@ _FIELDS = {"elements": (), "openings": ("x", "y", "width_m"), "spaces": ("x", "y
 _OPTIONAL = {"elements": ("thickness_m",), "openings": ("angle_deg",), "spaces": (), "cameras": ("yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg", "distortion")}
 # Every key the file can hold: the editor draws what it reads, so nothing unknown gets in.
 _TOP = ("version", "extent", "settings", "background", *_FIELDS)
-_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along")}
+_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
 _SHAPE = {"points": ("points",), "rectangle": ("x", "y", "length_m", "width_m", "angle_deg"), "ellipse": ("x", "y", "length_m", "width_m", "angle_deg")}
 _POSITIVE = ("width_m", "length_m", "thickness_m", "range_m", "focal_px", "height_m")
 
@@ -181,8 +181,10 @@ def _camera(c):
     A = c.get("along", [])
     if not isinstance(A, list) or not all(isinstance(p, dict) and _point(p.get("image")) and isinstance(p.get("line"), list) and len(p["line"]) >= 2 and all(map(_point, p["line"])) for p in A):
         out.append("a point along a line needs image [u, v] and line: two points [x, y] of the plan or more")
-    if c.get("lens", "cylinder") != "cylinder":
-        out.append("lens is cylinder, for a camera that draws its image on a cylinder, or left out")
+    if c.get("lens", "cylinder") not in ("cylinder", "fisheye"):
+        out.append("lens is cylinder or fisheye, for a camera that draws its image that way, or left out")
+    if "centre" in c and not _point(c["centre"]):
+        out.append("centre is the pixel [u, v] behind the middle of the lens, for an image cropped to one side, or left out")
     L = c.get("lines", [])
     if not isinstance(L, list) or not all(isinstance(l, list) and len(l) >= 3 and all(map(_point, l)) for l in L):
         out.append("a line is three points [u, v] or more, clicked along something straight")

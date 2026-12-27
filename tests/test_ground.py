@@ -236,6 +236,31 @@ class CameraTest(unittest.TestCase):
         self.assertLess(abs(fitted["focal_px"] - self.CAM["focal_px"]) / self.CAM["focal_px"], .1)
         self.assertLess(max(err), .3)
 
+    def test_a_fisheye_and_an_image_cropped_to_one_side(self):
+        spots = ((13, 4), (16, 4.5), (12, 6), (15, 6.5), (18, 5))
+        W, H = self.CAM["image"]
+        for lens in ({"lens": "fisheye"}, {"centre": [W / 2 - 60, H / 2 + 40]}, {"lens": "fisheye", "distortion": -.05, "centre": [W / 2 - 60, H / 2 + 40]}):
+            site = {**SITE, "cameras": [{**SITE["cameras"][0], **lens}] + SITE["cameras"][1:]}
+            self.assertEqual(sitefile.errors(site), [])
+            cam = Camera({**self.CAM, **lens})
+            for x, y in spots:
+                gx, gy, _ = cam.ground(*cam.project(x, y))
+                self.assertLess(math.dist((gx, gy), (x, y)), .01)
+        self.assertTrue(sitefile.errors({**SITE, "cameras": [{**SITE["cameras"][0], "centre": 320}] + SITE["cameras"][1:]}))
+        # cropped: all of the image slides by as much, nothing else changes
+        whole, cropped = Camera(self.CAM), Camera({**self.CAM, "centre": [W / 2 - 60, H / 2 + 40]})
+        for x, y in spots:
+            (u, v), (cu, cv) = whole.project(x, y), cropped.project(x, y)
+            self.assertAlmostEqual(cu - u, -60)
+            self.assertAlmostEqual(cv - v, 40)
+        # straight things are straight around the centre of the lens, not of the image
+        from footprint_map.fit import crooked
+        c = {**self.CAM, "lens": "fisheye", "centre": [W / 2 - 60, H / 2 + 40]}
+        edge = [list(Camera(c).project(11 + 6 * k / 5, 5 - 1.5 * k / 5)) for k in range(6)]
+        tube = -c["focal_px"]
+        self.assertLess(max(crooked([edge], c.get("distortion", 0), c["image"], tube, c["centre"])), .1)
+        self.assertGreater(max(crooked([edge], c.get("distortion", 0), c["image"], tube)), .3)
+
     def test_a_fence_seen_far_away_holds_the_far_end_though_no_post_is_known(self):
         true = Camera(self.CAM)
         near = ((13, 4), (14, 4.5), (12.5, 5), (13.5, 5.5), (14.5, 5), (12, 4.5), (13, 6))  # known points, all close by, and a little wrong

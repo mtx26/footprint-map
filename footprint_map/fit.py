@@ -7,17 +7,18 @@ alone), lines of the plan seen in the image (walls, fences), and the people the 
 import math
 import random
 
-from .camera import Camera, unbent
+from .camera import Camera, curve, unbent
 
 PARAMS = ("yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg")
 BEND_POINTS = 6  # with fewer points, the bend of the lens cannot be told from its focal length: it stays as given
 
 
-def crooked(lines, bend, image, tube=0):
+def crooked(lines, bend, image, tube=0, centre=None):
     """How far from straight each clicked line is left once the lens is unbent: the worst of its points, in pixels."""
     W, H = image
+    cu, cv = centre or (W / 2, H / 2)
     for L in lines:
-        P = [unbent(u - W / 2, v - H / 2, bend, W, tube) for u, v in L]
+        P = [unbent(u - cu, v - cv, bend, W, tube) for u, v in L]
         (ax, ay), (bx, by) = P[0], P[-1]
         n = math.hypot(bx - ax, by - ay) or 1
         yield max(abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / n for x, y in P)
@@ -44,11 +45,11 @@ def off_line(P, uv):
     return best
 
 
-def straighten(lines, image):
+def straighten(lines, image, centre=None):
     """The bend of the lens that makes straight things straight. lines: points clicked in the image along things
     that are straight in reality, three or more each. The longer the things and the closer to the edges, the better.
     Returns the distortion, how far the points were from straight lines (pixels, the worst one), and how far they are left."""
-    off = lambda bend: max(crooked(lines, bend, image), default=0)
+    off = lambda bend: max(crooked(lines, bend, image, centre=centre), default=0)
 
     best = min((k / 200 for k in range(-100, 41)), key=off)  # every half hundredth from -0.5 to 0.2
     return {"distortion": best if off(0) - off(best) > .5 else 0, "bend_px": round(off(0), 1), "left_px": round(off(best), 1)}
@@ -97,9 +98,9 @@ def fit(camera, points, tries=40000, people=(), person_height_m=1.65, reach_m=0)
     cx = sum(p["ground"][0] for p in points) / len(points) - camera["x"]
     cy = sum(p["ground"][1] for p in points) / len(points) - camera["y"]
     guess = {"yaw_deg": math.degrees(math.atan2(cx, -cy)), "pitch_deg": 20, "focal_px": .7 * W, "height_m": 2.5, "roll_deg": 0}
-    tube, lines, along = camera.get("lens") == "cylinder", camera.get("lines", []), camera.get("along", [])
+    tube, lines, along = curve(camera.get("lens"), 1), camera.get("lines", []), camera.get("along", [])
     held = len(points) + len(along) // 2  # how much holds the camera
-    # On a cylinder the straight things hold the focal length, its radius: no other bend is looked for.
+    # On a cylinder or a fisheye the straight things hold the focal length: no other bend is looked for.
     names = PARAMS + (("distortion",) if held >= BEND_POINTS and not tube else ())
     if reach_m and held >= BEND_POINTS + 2:
         names += ("x", "y")
@@ -124,7 +125,7 @@ def fit(camera, points, tries=40000, people=(), person_height_m=1.65, reach_m=0)
         cam = Camera({**camera, **dict(zip(names, p))})
         c0 = 0
         if "distortion" in names or tube:  # what the fit may change in the lens, the straight things judge
-            c0 = len(points) * sum((4 * e / fine) ** 2 for e in crooked(lines, bend, camera["image"], p[2] * tube))
+            c0 = len(points) * sum((4 * e / fine) ** 2 for e in crooked(lines, bend, camera["image"], p[2] * tube, camera.get("centre")))
         c = c0 + sum(((a - b) / h) ** 2 for a, b, h in zip(p, start, hold))
         for q in points:
             uv = cam.project(*q["ground"])
