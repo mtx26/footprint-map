@@ -35,6 +35,9 @@ SETTINGS = {
     "join_seconds": 30,         # same camera: a track that starts this soon after another ended, and
     "join_distance_m": 3.0,     # this close to where it ended, is the same person
     "same_place_share": 0.03,   # two tracks of one camera placed at the same moments farther apart than this share of the image width are two people
+    "look_margin": 0.2,         # with a model to compare how people look (`look.py`): two people together are told apart when one way to pair them is this much more alike than the other (0 the same, 1 nothing in common),
+    "look_margin_cameras": 0.3,  # and from one camera to another, whose light and side differ, this much
+    "look_again_seconds": 10,   # live: the image of a person still tracked gets better: it is read again after this long, and so is one that was missing
     "overlap_seconds": 6,       # a track may start this long before the one it continues ends: Frigate keeps a lost track 5 s
     "overlap_distance_m": 6.0,  # two cameras seeing one person at once can disagree by this much
     "link_seconds": 120,        # a person unseen for longer than this is gone: the visit ends

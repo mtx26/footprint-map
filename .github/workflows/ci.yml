@@ -1,6 +1,7 @@
 # CI: tests on every push and pull request; the image is published to GHCR only after green tests.
 #   push to main  -> ghcr.io/mtx26/footprint-map:edge and :sha-<short>
 #   tag vX.Y.Z    -> ghcr.io/mtx26/footprint-map:X.Y.Z and :latest (the last release, never a build of main)
+#   each also with the suffix -look: the same with the model that compares how people look
 # Nothing here touches a server.
 # Actions are pinned to a commit: a moved tag must not run other code with the right to publish. Dependabot proposes the updates.
 name: CI
@@ -28,7 +29,13 @@ jobs:
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml
 
   image:
-    name: Image ghcr.io/mtx26/footprint-map
+    name: Image ghcr.io/mtx26/footprint-map${{ matrix.suffix }}
+    strategy:
+      fail-fast: false  # the ordinary image does not wait for the model
+      matrix:
+        include:
+          - {target: base, suffix: ""}
+          - {target: look, suffix: "-look"}
     needs: [tests]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -47,7 +54,9 @@ jobs:
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ghcr.io/mtx26/footprint-map
-          flavor: latest=false
+          flavor: |
+            latest=false
+            suffix=${{ matrix.suffix }}
           tags: |
             type=edge
             type=sha,format=short
@@ -56,6 +65,7 @@ jobs:
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
+          target: ${{ matrix.target }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

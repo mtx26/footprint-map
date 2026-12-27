@@ -546,9 +546,24 @@ class WatchTest(unittest.TestCase):
     def test_an_export_is_rehearsed_with_the_boxes_known_by_then(self):
         seen, run = [], watch.engine.run
         self.addCleanup(setattr, watch.engine, "run", run)
-        watch.engine.run = lambda g, events, skip, parked: seen.append([b[1] for e in events for b in e["data"]["boxes"]]) or run(g, events, skip, parked)
+        watch.engine.run = lambda g, events, *more: seen.append([b[1] for e in events for b in e["data"]["boxes"]]) or run(g, events, *more)
         watch.rehearse(G, watch.boxed([event("front", [(0, 14, 5), (3, 15, 7.3)], id="a")], {"a": [[[.4, .1, .1, .5], 0], [[.4, .1, .1, .5], 3]]}), self.out)
         self.assertEqual((seen[0], seen[-1]), ([0], [0, 3]))
+
+    def test_how_people_look_is_asked_of_those_followed_now(self):
+        class Coats:
+            followed = ()
+
+            def follow(self, events):
+                self.followed = {e["id"] for e in events}
+
+            def __call__(self, a, b):
+                assert {a, b} <= self.followed
+                return float(a[0] != b[0])
+        two = [event("front", [(t + i, x + .9 * i, y) for i in range(n)], id=id) for id, t, x, y, n in
+               (("a1", 0, 14, 5.4, 5), ("b1", .1, 14, 6.3, 5), ("a2", 12, 19.5, 5.5, 4), ("b2", 12.1, 19.5, 6.2, 4))]
+        since = lambda look: sorted(round(p["since"]) for p in watch.cycle(G, two, 20, self.out, set(), look=look)[0])
+        self.assertEqual((since(None), since(Coats())), ([12, 12], [0, 0]))  # cut, then followed from the start
 
 
 if __name__ == "__main__":

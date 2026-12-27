@@ -382,6 +382,31 @@ class EngineTest(unittest.TestCase):
         for d, sure in ((11, False), (2, True)):
             self.assertEqual([(q["door"], q["towards"]) for q in engine._door(g, [[0, 13, 5.2], [2, 15, 5.2]], "in", eye=(15 - d, 5.2, 2.5))], [("front-door", sure)], d)
 
+    def test_how_they_look_tells_who_is_who_only_where_places_do_not(self):
+        a1 = event("front", [(i, 14 + .9 * i, 5.4) for i in range(5)], id="a1")  # two people side by side, lost then found together
+        b1 = event("front", [(i + .1, 14 + .9 * i, 6.3) for i in range(5)], id="b1")
+        a2 = event("front", [(12 + i, 19.5 + .9 * i, 5.5) for i in range(4)], id="a2")
+        b2 = event("front", [(12.1 + i, 19.5 + .9 * i, 6.2) for i in range(4)], id="b2")
+        E, asked = [a1, b1, a2, b2], []
+
+        def pieces(coats, E=E):
+            def look(a, b):
+                asked.append((a, b))
+                return None if None in (coats[a], coats[b]) else abs(coats[a] - coats[b])
+            return sorted(sorted(v["tracks"]) for v in engine.run(G, E, look=look)["visits"])
+        self.assertEqual(pieces({"a1": 0, "b1": .8, "a2": 0, "b2": .8}), [["a1", "a2"], ["b1", "b2"]])
+        self.assertEqual(pieces({"a1": 0, "b1": .8, "a2": .8, "b2": 0}), [["a1", "b2"], ["a2", "b1"]])  # they changed sides meanwhile
+        for unclear in ({"a1": 0, "b1": .1, "a2": 0, "b2": .1}, {"a1": 0, "b1": .8, "a2": 0, "b2": None}):  # dressed alike, or one not seen
+            self.assertEqual(len(pieces(unclear)), 4, unclear)
+        asked.clear()
+        self.assertEqual(pieces({"a1": 0, "a2": 1}, [a1, a2]), [["a1", "a2"]])  # one person alone: how they look is not asked
+        self.assertEqual(asked, [])
+
+    def test_how_they_look_counts_less_from_one_camera_to_another(self):
+        T = [{"id": "a", "camera": "front"}, {"id": "b", "camera": "front"}, {"id": "c", "camera": "front"}, {"id": "d", "camera": "yard"}]
+        look = lambda a, b: {"b": .5, "c": .75, "d": .75}[b]
+        self.assertEqual([engine._like(T, [(0, 1)], [(0, j)], G.set, look) for j in (2, 3)], [1, 0])
+
     def test_a_visit_cut_in_doubt_tells_no_door_where_it_is_cut(self):
         a1 = event("front", [(i, 11.6 + .9 * i, 5.4) for i in range(2, 5)], id="a1")  # two people side by side, lost near the front door
         b1 = event("front", [(i + .1, 11.6 + .9 * i, 6.3) for i in range(2, 5)], id="b1")

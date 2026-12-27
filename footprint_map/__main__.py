@@ -10,14 +10,16 @@
                                                   objects Frigate holds under this sub label (a mark for false detections);
                                                   --boxes gives the whole boxes a watch kept (its boxes.jsonl): people
                                                   whose feet are under the image are then placed by the head
-  python -m footprint_map watch SITE.json FRIGATE_URL FOLDER [--skip=NAME] [--map=[HOST:]PORT] [--map-name=NAME] [--cars]
+  python -m footprint_map watch SITE.json FRIGATE_URL FOLDER [--skip=NAME] [--map=[HOST:]PORT] [--map-name=NAME] [--cars] [--look=MODEL]
                                                   live, observing only: reads the people Frigate tracks and writes
                                                   live.json, journal.jsonl, journal.txt and boxes.jsonl in the folder;
                                                   --map serves the live map, on this machine only unless a host is given
                                                   (it has no password: 0.0.0.0 shows it to the whole network);
                                                   it answers when asked by an address, or by a name given with --map-name
                                                   (the name a reverse proxy in front of it is reached by);
-                                                  --cars follows the cars too, when Frigate tracks them (label car)
+                                                  --cars follows the cars too, when Frigate tracks them (label car);
+                                                  --look compares how two people look when where they are does not tell
+                                                  who is who: the model file (.xml), in the image `-look`
   python -m footprint_map rehearse SITE.json EVENTS.json FOLDER [--skip=NAME] [--boxes=FILE]
                                                   the export, look by look, as if it happened now: writes in the folder
                                                   what `watch` would have written, and what the map would have shown
@@ -75,9 +77,15 @@ def main(argv):
     listen = [a[6:].rpartition(":") for a in argv if a.startswith("--map=")]
     names = [a[11:].lower() for a in argv if a.startswith("--map-name=")]
     cars = "--cars" in argv
-    argv = [a for a in argv if not a.startswith("--map") and a != "--cars"]
+    model = [a[7:] for a in argv if a.startswith("--look=")]
+    argv = [a for a in argv if not a.startswith(("--map", "--look=")) and a != "--cars"]
     if len(argv) == 4 and argv[0] == "watch":
-        watch.run(Ground(sitefile.load(argv[1])), argv[2], argv[3], skip, listen and (listen[0][0] or "127.0.0.1", int(listen[0][2])), names, cars)
+        g = Ground(sitefile.load(argv[1]))
+        look = None
+        if model:
+            from .look import Look  # not the standard library alone: only for who asks
+            look = Look(argv[2], model[0], g.set["look_again_seconds"])
+        watch.run(g, argv[2], argv[3], skip, listen and (listen[0][0] or "127.0.0.1", int(listen[0][2])), names, cars, look)
         return 0
     print(__doc__)
     return 2

@@ -304,38 +304,55 @@ def candidates(T, g):
     return out
 
 
-def _told(T, C, links, g, cut):
+def _told(T, C, links, g, cut, look=None):
     """Takes away the links chosen between people who cannot be told apart. Two tracks seen at once are two people.
     When giving each the other's continuation would cost about the same, within what two sightings can err, or
     when one of them has none and could as well take this one, where they are does not tell who is who: better
-    a visit cut than two people swapped."""
-    margin, share = 2 * g.set["sighting_noise_m"], g.set["same_place_share"]
+    a visit cut than two people swapped.
+    look: how unlike two tracks look (`look.py`), asked there only: when it is clear, it says who is who."""
     doubt = {None}
     while doubt:  # a link taken away leaves a track nobody continues: those next to it are looked at again
-        doubt = _doubt(T, C, links, margin, share)
+        for _ in T:  # each exchange can clear another doubt, or raise one
+            other_way = next(((pairs, swap) for pairs, swap in _doubts(T, C, links, g.set) if _like(T, pairs, swap, g.set, look) < 0), None)
+            if not other_way:
+                break
+            for i, _ in other_way[0]:
+                del links[i]
+            for i, j in other_way[1]:
+                links[i] = (j, *C[i, j][1:])
+        doubt = {i for pairs, swap in _doubts(T, C, links, g.set) if not _like(T, pairs, swap, g.set, look) for i, _ in pairs}
         for i in doubt:
             cut[i] = links.pop(i)[0]
     return links
 
 
-def _doubt(T, C, links, margin, share):
+def _doubts(T, C, links, s):
+    """The links chosen that could as well be others: [(the pairs chosen, the pairs they could be)]."""
+    margin, share = 2 * s["sighting_noise_m"], s["same_place_share"]
     taken = {j: i for i, (j, *_) in links.items()}
-    doubt = set()
+    out = []
     for i, (j, *_) in links.items():
-        cost = C[i, j][0]
         for k in range(len(T)):
             if k != i and (k, j) in C and _apart(T[i], T[k], share):  # another person lost with them
                 other = links.get(k, [None])[0]
-                swap = C[k, j][0] + C[i, other][0] - cost - C[k, other][0] if other is not None and (i, other) in C else C[k, j][0] - cost if other is None else margin
-                if swap < margin:
-                    doubt |= {i, k}
+                out.append(([(i, j)], [(k, j)]) if other is None else ([(i, j), (k, other)], [(k, j), (i, other)]))
             if k != j and (i, k) in C and _apart(T[j], T[k], share):  # another person found with them
-                other = taken.get(k)
-                if other is None and C[i, k][0] - cost < margin:
-                    doubt.add(i)  # whom nobody continues
-                elif (other, j) in C and C[i, k][0] + C[other, j][0] - cost - C[other, k][0] < margin:
-                    doubt |= {i, other}
-    return doubt & set(links)
+                other = taken.get(k)  # None: whom nobody continues
+                out.append(([(i, j)], [(i, k)]) if other is None else ([(i, j), (other, k)], [(i, k), (other, j)]))
+    return [(pairs, swap) for pairs, swap in out if all(p in C for p in swap) and sum(C[p][0] for p in swap) - sum(C[p][0] for p in pairs) < margin]
+
+
+def _like(T, pairs, swap, s, look):
+    """What their looks say of the pairs chosen: 1 as chosen, -1 the other way, 0 not clear. Only the two ways are
+    compared: how unlike two images are says little by itself."""
+    if not look:
+        return 0
+    far = [look(T[i]["id"], T[j]["id"]) for i, j in pairs + swap]
+    if None in far:
+        return 0
+    clearer = (sum(far[len(pairs):]) - sum(far[:len(pairs)])) / len(pairs)
+    least = s["look_margin" if len({T[k]["camera"] for p in pairs + swap for k in p}) == 1 else "look_margin_cameras"]
+    return (clearer >= least) - (clearer <= -least)
 
 
 def chains(T, g, C=None):
@@ -506,10 +523,10 @@ def visits(T, links, g, cut=(), doubt=((), ())):
     return out
 
 
-def run(g, events, skip=(), parked=()):
+def run(g, events, skip=(), parked=(), look=None):
     T = absorb(tracks(events, g, skip, parked), g)
     C, cut = candidates(T, g), {}  # cut: the links taken away, from a track to the one that may go on from it
-    links = _told(T, C, chains(T, g, C), g, cut)
+    links = _told(T, C, chains(T, g, C), g, cut, look)
     doubt = set(cut), set(cut.values())  # they went on, as one of the people found after, or came from one lost before
     links = _alone(T, links, g, cut)
     kinds = [k for _, k, _ in links.values()]
