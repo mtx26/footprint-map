@@ -384,13 +384,13 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False):
     before the first sighting: they came out there, wherever exactly they were first seen. Failing a door, and not among what is parked, a door round a corner:
     no camera sees well the ground in front of it (hidden, or seen through a glazed building), so people are lost
     before it. The way to it counts only over the ground a camera does see well: on the rest nobody would be seen.
+    Where that ground ends is told by the camera: the limit gives way by what it may be off there (`place_doubt_deg`).
 
     doubt: the visit was cut there, they most likely went on: only a door right in front of which they
     were seen for sure (`door_front_m`) is told."""
     t, x, y = points[0 if direction == "out" else -1]
-    # Near the limit, a door is told as far as the place may be off, and gone through for sure only when it is not in doubt.
-    off = _unsure(eye, x, y, g.set) if eye and t not in rough else 0  # a place guessed has its whole line of sight already
-    reach = g.set["door_reach_m"] + off
+    reach = g.set["door_reach_m"]
+    off = _unsure(eye, x, y, g.set) if eye else 0
     spots, passed = [(x, y)], set()
     sure = [p for p in (points if direction == "out" else points[::-1]) if p[0] not in rough]
     # Their walk over about a second: two sightings closer in time are as much noise as walk.
@@ -413,10 +413,10 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False):
 
     def doors(spot, which=0):  # 0: within reach; 1: round a corner; 2: all those around
         if spot not in kept:
-            kept[spot] = [d for d in g.lost(spot, 2 * g.set["door_reach_m"] / g.set["max_speed_m_s"]) if d["to"]]
-        if which == 2:
-            return kept[spot]
-        return [d for d in kept[spot] if (d["distance_m"] <= reach) != which and (not which or d["hidden"] and d["clear_m"] <= reach)]
+            L = [d for d in g.lost(spot, 2 * reach / g.set["max_speed_m_s"]) if d["to"]]
+            plain = [d for d in L if d["distance_m"] <= reach]
+            kept[spot] = plain, [d for d in L if d not in plain and d["hidden"]], L
+        return [d for d in kept[spot][1] if d["clear_m"] <= reach + off] if which == 1 else kept[spot][which]
     guessed, led = eye is not None and t in rough, None
     if guessed:  # along the line of sight, as far again as its middle
         mx, my = rough[t]
@@ -446,7 +446,7 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False):
     noise = g.set["sighting_noise_m"]
     was = reach + noise if guessed else next((d["distance_m"] for d in here if d["id"] == near[0]["id"]), reach + noise)
     step = any(d["id"] == near[0]["id"] and d["door_m"] <= (g.set["passage_side_m"] if guessed else g.set["door_front_m"]) for d in here)
-    towards = step or near[0]["id"] in passed or not guessed and was <= noise or len(spots) > 1 and any(d["id"] == near[0]["id"] and d["distance_m"] <= was - noise and (d["hidden"] or d["distance_m"] <= reach - 2 * off) for d in there)
+    towards = step or near[0]["id"] in passed or not guessed and was <= noise or len(spots) > 1 and any(d["id"] == near[0]["id"] and d["distance_m"] <= was - noise for d in there)
     home = near[0]["to"] in g.homes
     if doubt and (guessed or not step or led is not None and led.get(near[0]["id"], math.inf) > near[0]["distance_m"] + noise):
         return []  # not in front of a door, or only walking past it

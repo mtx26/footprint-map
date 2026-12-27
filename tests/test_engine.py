@@ -342,16 +342,6 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(left(30.9), {})
         self.assertEqual(sorted(left(35)), [0, 1])  # clearly dearer: they are told apart
 
-    def test_a_door_near_the_limit_is_told_as_far_as_the_place_may_be_off(self):
-        # Far from the camera, a place is good to a few decimetres: a door just beyond its reach is told, as likely
-        # only. Close to the camera the place is sure, and so is the limit.
-        away = lambda d, eye: [(q["door"], q["towards"]) for q in engine._door(H, [[0, 15 + d, 6.6]], "in", eye=eye)]
-        way = lambda d: next(q["distance_m"] for q in H.lost((15 + d, 6.6), 3) if q["id"] == "front-door")
-        inside, beyond = next(d / 10 for d in range(60) if way(d / 10) >= 2.8), next(d / 10 for d in range(60) if way(d / 10) >= 3.2)
-        for d in (inside, beyond):
-            self.assertEqual(away(d, (15 + d - 11, 6.6, 2.5)), [("front-door", False)], d)
-        self.assertEqual([away(d, (15 + d - 2, 6.6, 2.5)) for d in (inside, beyond)], [[("front-door", False)], []])
-
     def test_a_door_round_a_glazed_corner_is_reached_over_ground_no_camera_sees_well(self):
         # A glazed porch whose door is on its far side: the camera sees the ground in front of that door through the
         # glass only, and loses people at the corner, farther from the door than door_reach_m.
@@ -373,6 +363,16 @@ class EngineTest(unittest.TestCase):
         far = Ground(s)
         spot = next((x / 10, 5.2) for x in range(190, 140, -1) if 3.3 < next(d["distance_m"] for d in far.lost((x / 10, 5.2), 2) if d["id"] == "porch-door") < 4.5)
         self.assertNotIn("porch-door", end(far, [(0, spot[0], 6.4), (1, spot[0], 5.8), (2, *spot)]))
+
+    def test_a_door_round_a_corner_does_not_hang_on_a_few_centimetres(self):
+        # How much of the way is seen well moves by decimetres with the camera: just over the reach, the door is still
+        # told far from the camera, where a place is that much in doubt. Close to it the limit stays.
+        door = {"id": "front-door", "to": "house", "distance_m": 4.0, "door_m": 4.1, "hidden": True}
+        g = copy.copy(H)
+        for clear, far, near in ((2.9, True, True), (3.3, True, False), (4.5, False, False)):
+            g._cache, g.lost = {}, lambda spot, seconds: [{**door, "clear_m": clear}]
+            told = lambda d: bool(engine._door(g, [[0, 15, 5.2]], "in", eye=(15 - d, 5.2, 2.5)))
+            self.assertEqual((told(11), told(2)), (far, near), clear)
 
     def test_a_visit_cut_in_doubt_tells_no_door_where_it_is_cut(self):
         a1 = event("front", [(i, 11.6 + .9 * i, 5.4) for i in range(2, 5)], id="a1")  # two people side by side, lost near the front door
