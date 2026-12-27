@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import site as sitefile
-from .camera import Camera, bent, unbent
+from .camera import Camera, bent, curve, unbent
 from .fit import fit, straighten
 from .ground import Ground
 from .walk import outline
@@ -63,11 +63,12 @@ def view(site, cam):
             if piece:
                 out["plan"].append({"id": e["id"], "does": e["does"], "points": piece})
         out["points"] = [(lambda uv: uv and [round(v, 1) for v in uv])(eye.project(*p["ground"])) for p in c.get("points", [])]
-    bend, tube = c.get("distortion", 0), c.get("focal_px", 0) * (c.get("lens") == "cylinder")
+    cu, cv = c.get("centre") or (W / 2, H / 2)
+    bend, tube = c.get("distortion", 0), curve(c.get("lens"), c.get("focal_px", 0))
     for L in c.get("lines", []):  # the straight line through its ends, as this lens draws it
-        (ax, ay), (bx, by) = (unbent(u - W / 2, v - H / 2, bend, W, tube) for u, v in (L[0], L[-1]))
-        curve = [bent(ax + (bx - ax) * i / 24, ay + (by - ay) * i / 24, bend, W, tube) for i in range(25)]
-        out["lines"].append([[round(W / 2 + p[0], 1), round(H / 2 + p[1], 1)] for p in curve if p])
+        (ax, ay), (bx, by) = (unbent(u - cu, v - cv, bend, W, tube) for u, v in (L[0], L[-1]))
+        bow = [bent(ax + (bx - ax) * i / 24, ay + (by - ay) * i / 24, bend, W, tube) for i in range(25)]
+        out["lines"].append([[round(cu + p[0], 1), round(cv + p[1], 1)] for p in bow if p])
     return out
 
 
@@ -216,7 +217,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(400, {"errors": e})
                 self.reply(200, view(b["site"], b["camera"]))
             elif self.path == "/api/straighten":
-                self.reply(200, straighten(b["lines"], b["image"]))
+                self.reply(200, straighten(b["lines"], b["image"], b.get("centre")))
             elif self.path == "/api/ways":
                 if e := sitefile.errors(b["site"]):
                     return self.reply(400, {"errors": e})

@@ -5,6 +5,7 @@ model, which holds to the edges of a wide lens where a plain square term folds t
 negative for the usual barrel.
 Many wide cameras straighten their own lens another way and give an image drawn on a cylinder: upright things stay
 straight, level ones bow. `lens: "cylinder"` says so; the radius of the cylinder is the focal length.
+`lens: "fisheye"` is for a lens that draws angles, not places: as far from the centre as the thing is off the axis.
 It is measured on the image alone, before anything else: straight things must be straight (`straighten`).
 
 Frame of a site: metres, x to the right, y down the plan; yaw 0 points up the plan, clockwise.
@@ -16,7 +17,8 @@ class Camera:
     def __init__(self, c):
         self.x, self.y, (self.W, self.H) = c["x"], c["y"], c["image"]
         self.focal, self.height, self.bend = c["focal_px"], c["height_m"], c.get("distortion", 0)
-        self.tube = self.focal if c.get("lens") == "cylinder" else 0
+        self.cu, self.cv = c.get("centre") or (self.W / 2, self.H / 2)  # elsewhere than in the middle once an image is cropped
+        self.tube = curve(c.get("lens"), self.focal)
         self.known = c.get("points") or ()
         self._errors = None
         a, b, self.roll = (math.radians(c[k]) for k in ("yaw_deg", "pitch_deg", "roll_deg"))
@@ -26,15 +28,15 @@ class Camera:
 
     def project(self, x, y, z=0):
         """Pixel of a point of the site at height z, or None behind the camera."""
-        d = (x - self.x, y - self.y, z - self.height)
-        f, r, w = (sum(i * j for i, j in zip(d, v)) for v in (self.fwd, self.right, self.down))
+        dx, dy, dz = x - self.x, y - self.y, z - self.height
+        f, r, w = (sum((dx * a, dy * b, dz * c)) for a, b, c in (self.fwd, self.right, self.down))
         if f < .05:
             return None
         u, v = self.focal * r / f, self.focal * w / f
         c, s = math.cos(self.roll), math.sin(self.roll)
         if (uv := bent(u * c - v * s, u * s + v * c, self.bend, self.W, self.tube)) is None:  # the lens is the sensor's: after the roll
             return None
-        return self.W / 2 + uv[0], self.H / 2 + uv[1]
+        return self.cu + uv[0], self.cv + uv[1]
 
     def ground(self, u, v, z=0):
         """Point of the site seen at a pixel, at height z: (x, y, distance in metres), or None at or above the horizon."""
@@ -74,7 +76,7 @@ class Camera:
 
     def _sight(self, u, v):
         """The direction, in the site, of what is seen at a pixel."""
-        u, v = unbent(u - self.W / 2, v - self.H / 2, self.bend, self.W, self.tube)
+        u, v = unbent(u - self.cu, v - self.cv, self.bend, self.W, self.tube)
         c, s = math.cos(self.roll), math.sin(self.roll)
         u, v = u * c + v * s, -u * s + v * c
         return [self.focal * self.fwd[i] + u * self.right[i] + v * self.down[i] for i in range(3)]
@@ -89,25 +91,35 @@ class Camera:
         return wide
 
 
+def curve(lens, focal):
+    """What `bent` needs to know of a lens: the radius of its cylinder, less the focal length of a fisheye, 0 when flat."""
+    return {"cylinder": focal, "fisheye": -focal}.get(lens, 0)
+
+
 def bent(u, v, bend, W, tube=0):
     """Where this lens draws what a perfect one would draw at (u, v) from the centre of the image, or None so far off
-    the axis that this model of the lens folds back on itself: not in the image. tube: the radius of the cylinder the
-    image is drawn on, 0 for a flat image."""
+    the axis that this model of the lens folds back on itself: not in the image. tube: see `curve`."""
     k = 1 - bend * (u * u + v * v) / (W / 2) ** 2
     if not .2 < k < 2:
         return None
     u, v = u / k, v / k
-    if tube:
+    if tube > 0:
         a = math.atan(u / tube)
         u, v = tube * a, v * math.cos(a)
+    elif tube and (r := math.hypot(u, v)):
+        k = -tube * math.atan(r / -tube) / r
+        u, v = u * k, v * k
     return u, v
 
 
 def unbent(u, v, bend, W, tube=0):
     """The place, from the centre of the image, where a perfect lens would draw what this lens draws at (u, v)."""
-    if tube:
+    if tube > 0:
         a = max(-1.5, min(1.5, u / tube))  # past a quarter turn the cylinder shows nothing
         u, v = tube * math.tan(a), v / math.cos(a)
+    elif tube and (r := math.hypot(u, v)):
+        k = -tube * math.tan(min(1.5, r / -tube)) / r
+        u, v = u * k, v * k
     q = bend * (u * u + v * v) / (W / 2) ** 2
     if not q:
         return u, v
