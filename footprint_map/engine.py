@@ -247,7 +247,7 @@ def candidates(T, g):
     """Every way a track can be the continuation of another: {(i, j): (cost, kind, way)}."""
     s, out = g.set, {}
     home = {p["id"] for p in g.passages if g.homes & set(p["joins"])}  # who goes in a home is no longer followed
-    eyes, came_out = {c["id"]: (c["x"], c["y"]) for c in g.site["cameras"]}, {}
+    eyes, came_out = {c["id"]: (c["x"], c["y"], c["height_m"]) for c in g.site["cameras"] if fitted(c)}, {}
     # Live, the same tracks come back at every look: the way between two of them is searched once.
     found = _kept(g, "links")
     for i, a in enumerate(T):
@@ -329,8 +329,12 @@ def _doubt(T, C, links, margin, share):
                 swap = C[k, j][0] + C[i, other][0] - cost - C[k, other][0] if other is not None and (i, other) in C else C[k, j][0] - cost if other is None else margin
                 if swap < margin:
                     doubt |= {i, k}
-            if k != j and (i, k) in C and _apart(T[j], T[k], share) and k not in taken and C[i, k][0] - cost < margin:
-                doubt.add(i)  # another person found with them, whom nobody continues
+            if k != j and (i, k) in C and _apart(T[j], T[k], share):  # another person found with them
+                other = taken.get(k)
+                if other is None and C[i, k][0] - cost < margin:
+                    doubt.add(i)  # whom nobody continues
+                elif (other, j) in C and C[i, k][0] + C[other, j][0] - cost - C[other, k][0] < margin:
+                    doubt |= {i, other}
     return doubt & set(links)
 
 
@@ -358,6 +362,12 @@ def chains(T, g, C=None):
     return out
 
 
+def _unsure(eye, x, y, s):
+    """How far off a place may be: what `place_doubt_deg` of the sight of its camera (x, y, height) covers on the ground
+    there, along the line of sight. A few centimetres close to the camera, a metre or more far away."""
+    return math.tan(math.radians(s["place_doubt_deg"])) * ((x - eye[0]) ** 2 + (y - eye[1]) ** 2 + eye[2] ** 2) / eye[2]
+
+
 def _door(g, points, direction, rough={}, eye=None, doubt=False):
     """The door within reach of where a person was lost (in) or found (out), if any.
 
@@ -374,11 +384,14 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False):
     before the first sighting: they came out there, wherever exactly they were first seen. Failing a door, and not among what is parked, a door round a corner:
     no camera sees well the ground in front of it (hidden, or seen through a glazed building), so people are lost
     before it. The way to it counts only over the ground a camera does see well: on the rest nobody would be seen.
+    Where that ground ends is told by the camera: the limit gives way by what it may be off there (`place_doubt_deg`).
+    By as much, a door in plain view that only their walk leads to must be within reach, to be gone through for sure.
 
     doubt: the visit was cut there, they most likely went on: only a door right in front of which they
     were seen for sure (`door_front_m`) is told."""
-    reach = g.set["door_reach_m"]
     t, x, y = points[0 if direction == "out" else -1]
+    reach = g.set["door_reach_m"]
+    off = _unsure(eye, x, y, g.set) if eye else 0
     spots, passed = [(x, y)], set()
     sure = [p for p in (points if direction == "out" else points[::-1]) if p[0] not in rough]
     # Their walk over about a second: two sightings closer in time are as much noise as walk.
@@ -403,8 +416,8 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False):
         if spot not in kept:
             L = [d for d in g.lost(spot, 2 * reach / g.set["max_speed_m_s"]) if d["to"]]
             plain = [d for d in L if d["distance_m"] <= reach]
-            kept[spot] = plain, [d for d in L if d not in plain and d["hidden"] and d["clear_m"] <= reach], L
-        return kept[spot][which]
+            kept[spot] = plain, [d for d in L if d not in plain and d["hidden"]], L
+        return [d for d in kept[spot][1] if d["clear_m"] <= reach + off] if which == 1 else kept[spot][which]
     guessed, led = eye is not None and t in rough, None
     if guessed:  # along the line of sight, as far again as its middle
         mx, my = rough[t]
@@ -434,7 +447,7 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False):
     noise = g.set["sighting_noise_m"]
     was = reach + noise if guessed else next((d["distance_m"] for d in here if d["id"] == near[0]["id"]), reach + noise)
     step = any(d["id"] == near[0]["id"] and d["door_m"] <= (g.set["passage_side_m"] if guessed else g.set["door_front_m"]) for d in here)
-    towards = step or near[0]["id"] in passed or not guessed and was <= noise or len(spots) > 1 and any(d["id"] == near[0]["id"] and d["distance_m"] <= was - noise for d in there)
+    towards = step or near[0]["id"] in passed or not guessed and was <= noise or len(spots) > 1 and any(d["id"] == near[0]["id"] and d["distance_m"] <= was - noise and (d["hidden"] or d["distance_m"] <= reach - off) for d in there)
     home = near[0]["to"] in g.homes
     if doubt and (guessed or not step or led is not None and led.get(near[0]["id"], math.inf) > near[0]["distance_m"] + noise):
         return []  # not in front of a door, or only walking past it
@@ -448,7 +461,7 @@ def visits(T, links, g, cut=(), doubt=((), ())):
     no door is told there, but one right in front of which they were seen."""
     first = set(range(len(T))) - {j for j, *_ in links.values()}
     at = lambda a, p: [p[0], *a["heads"].get(p[0], p[1:])]
-    eyes = {c["id"]: (c["x"], c["y"]) for c in g.site["cameras"]}
+    eyes = {c["id"]: (c["x"], c["y"], c["height_m"]) for c in g.site["cameras"] if fitted(c)}
     place = {p["id"]: p["joins"] for p in g.passages}
     out = []
     for i in sorted(first):

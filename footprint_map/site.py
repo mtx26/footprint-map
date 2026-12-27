@@ -42,6 +42,7 @@ SETTINGS = {
     "idle_cost_m_s": 0.1,       # between two possible matches, a second of waiting counts as this many metres
     "door_cost_m": 3.0,         # and a door crossed as this many: a way through a building is chosen only when clearly shorter
     "door_reach_m": 3.0,        # lost or found within this distance of a door, along the ground: went in, or came out
+    "place_doubt_deg": 0.5,     # how far off the sight of a camera may be: a door just at the limit of its reach is likely, never sure, within what this covers on the ground there
     "door_front_m": 1.5,        # lost this close to a door, straight to it: gone in by it, whatever their walk
     "detect_seconds": 1.5,      # a camera tells of a person this long after they came out, and loses them this long before they go in
     "vehicle_reach_m": 1.5,     # lost or found this close to a movable area (parked cars): left, or came, with what stands there
