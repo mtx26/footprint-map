@@ -385,6 +385,7 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False):
     no camera sees well the ground in front of it (hidden, or seen through a glazed building), so people are lost
     before it. The way to it counts only over the ground a camera does see well: on the rest nobody would be seen.
     Where that ground ends is told by the camera: the limit gives way by what it may be off there (`place_doubt_deg`).
+    By as much, a door in plain view that only their walk leads to must be within reach, to be gone through for sure.
 
     doubt: the visit was cut there, they most likely went on: only a door right in front of which they
     were seen for sure (`door_front_m`) is told."""
@@ -446,7 +447,7 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False):
     noise = g.set["sighting_noise_m"]
     was = reach + noise if guessed else next((d["distance_m"] for d in here if d["id"] == near[0]["id"]), reach + noise)
     step = any(d["id"] == near[0]["id"] and d["door_m"] <= (g.set["passage_side_m"] if guessed else g.set["door_front_m"]) for d in here)
-    towards = step or near[0]["id"] in passed or not guessed and was <= noise or len(spots) > 1 and any(d["id"] == near[0]["id"] and d["distance_m"] <= was - noise for d in there)
+    towards = step or near[0]["id"] in passed or not guessed and was <= noise or len(spots) > 1 and any(d["id"] == near[0]["id"] and d["distance_m"] <= was - noise and (d["hidden"] or d["distance_m"] <= reach - off) for d in there)
     home = near[0]["to"] in g.homes
     if doubt and (guessed or not step or led is not None and led.get(near[0]["id"], math.inf) > near[0]["distance_m"] + noise):
         return []  # not in front of a door, or only walking past it

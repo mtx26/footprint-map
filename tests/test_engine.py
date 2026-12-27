@@ -374,6 +374,14 @@ class EngineTest(unittest.TestCase):
             told = lambda d: bool(engine._door(g, [[0, 15, 5.2]], "in", eye=(15 - d, 5.2, 2.5)))
             self.assertEqual((told(11), told(2)), (far, near), clear)
 
+    def test_a_walk_that_leads_just_within_reach_of_a_door_is_not_gone_through_it_for_sure(self):
+        # The door is out of reach of the last place, and 2.9 m from where the walk leads: far from the camera, in doubt.
+        g = copy.copy(H)
+        g._cache = {}
+        g.lost = lambda spot, seconds: [{"id": "front-door", "to": "house", "distance_m": 4.4 if spot == (15, 5.2) else 2.9, "door_m": 4.0, "clear_m": 2.9, "hidden": False}]
+        for d, sure in ((11, False), (2, True)):
+            self.assertEqual([(q["door"], q["towards"]) for q in engine._door(g, [[0, 13, 5.2], [2, 15, 5.2]], "in", eye=(15 - d, 5.2, 2.5))], [("front-door", sure)], d)
+
     def test_a_visit_cut_in_doubt_tells_no_door_where_it_is_cut(self):
         a1 = event("front", [(i, 11.6 + .9 * i, 5.4) for i in range(2, 5)], id="a1")  # two people side by side, lost near the front door
         b1 = event("front", [(i + .1, 11.6 + .9 * i, 6.3) for i in range(2, 5)], id="b1")
