@@ -1,0 +1,27 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Footprint Map",
+        "description": "Adresse de la carte en direct, telle que Home Assistant l'atteint : http://ADRESSE:PORT",
+        "data": {
+          "url": "Adresse"
+        }
+      },
+      "reconfigure": {
+        "title": "Footprint Map",
+        "description": "Adresse de la carte en direct, telle que Home Assistant l'atteint : http://ADRESSE:PORT",
+        "data": {
+          "url": "Adresse"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "La carte ne répond pas à cette adresse",
+      "invalid_url": "Ce n'est pas une adresse : http://ADRESSE:PORT"
+    },
+    "abort": {
+      "reconfigure_successful": "Adresse modifiée"
+    }
+  }
+}

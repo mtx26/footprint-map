@@ -1,0 +1,14 @@
+{
+  "domain": "footprint_map",
+  "name": "Footprint Map",
+  "codeowners": ["@mtx26"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http"],
+  "documentation": "https://github.com/mtx26/footprint-map",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/mtx26/footprint-map/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.15.2"
+}

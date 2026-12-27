@@ -1,0 +1,27 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Footprint Map",
+        "description": "Address of the live map, as Home Assistant reaches it: http://ADDRESS:PORT",
+        "data": {
+          "url": "Address"
+        }
+      },
+      "reconfigure": {
+        "title": "Footprint Map",
+        "description": "Address of the live map, as Home Assistant reaches it: http://ADDRESS:PORT",
+        "data": {
+          "url": "Address"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The map does not answer at this address",
+      "invalid_url": "Not an address: http://ADDRESS:PORT"
+    },
+    "abort": {
+      "reconfigure_successful": "Address changed"
+    }
+  }
+}
