@@ -258,6 +258,29 @@ class EngineTest(unittest.TestCase):
         self.assertEqual([(d["door"], d["direction"], d.get("vehicle")) for d in v["doors"]], [("front-door", "out", None), ("cars", "in", True)])
         self.assertIn("left by Cars", engine.journal(r["visits"], g)[0])
 
+    def test_the_cars_that_stood_there_tell_who_came_or_left_with_them(self):
+        s = copy.deepcopy(SITE)
+        s["elements"].append({"id": "cars", "name": "Cars", "does": "movable", "look": "gravel", "shape": {"form": "rectangle", "x": 18, "y": 5.5, "length_m": 1, "width_m": 1, "angle_deg": 0}})
+        g = Ground(s)
+        car = {"x": 18, "y": 5.5, "axis_deg": 0, "start": -600, "end": None}
+        told = lambda way, walk, *parked: [d["door"] for d in engine.run(g, [event("front", walk)], (), parked or None)["visits"][0]["doors"] if d["direction"] == way]
+        out, back = [(0, 15.6, 6.4), (2, 14.6, 5), (4, 13.6, 4)], [(0, 13.6, 4), (2, 14.6, 5), (4, 15.6, 6.4)]
+        # Next to the front door and to a car: the door, unless the car had just stopped, or left just after.
+        self.assertEqual(told("out", out, car), ["front-door"])
+        self.assertEqual(told("out", out, {**car, "start": -6}), ["cars"])
+        self.assertEqual(told("in", back, car), ["front-door"])
+        self.assertEqual(told("in", back, {**car, "end": 12}), ["cars"])
+        self.assertEqual(told("in", back, {**car, "end": 100}), ["front-door"])
+        # No door in reach, beside a car that sticks out of the area drawn for them: the same, one that stays there tells nothing.
+        beside = [(0, 20.6, 5.6), (2, 20.6, 4.4), (4, 20.6, 3.2)]
+        self.assertEqual(told("out", beside, car), [])
+        self.assertEqual(told("out", beside, {**car, "start": -6}), ["cars"])
+        # In that area: when cars are followed, one of them must have moved a little before.
+        among = [(0, 18, 5.5), (2, 18, 4.4), (4, 18, 3.2)]
+        self.assertEqual(told("out", among), ["cars"])
+        self.assertEqual(told("out", among, car), [])
+        self.assertEqual(told("out", among, {**car, "start": -60}), ["cars"])
+
     def test_walking_to_a_door_under_the_camera_the_feet_cut_at_the_end(self):
         # The door of the home is nearly under the camera: the last sightings have the feet below the image, and are
         # all placed at the same rough spot. The walk is told by the sightings before, whose feet were seen.

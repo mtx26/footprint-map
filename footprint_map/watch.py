@@ -312,16 +312,16 @@ def _drawn(g, legs, doors=(), parked=()):
     return [{**l, "points": _past_cars(g, l["points"], during(*span(l)))} for l in _trail(g, legs, doors)]
 
 
-def cycle(g, events, now, out, written, skip=(), known=None, cars=(), look=None, unsteady=()):
+def cycle(g, events, now, out, written, skip=(), known=None, cars=None, look=None, unsteady=()):
     """One look: writes the live state, adds the visits that ended to the journal. Returns both.
     known: what the journal taught (`learned`); the visits that end here are added to it.
-    cars: the cars on the site now (`cars.look`); who gets in one or out of it is told on them.
+    cars: the cars on the site now (`cars.look`), None when they are not followed; who gets in one or out of it is told on them.
     look: how unlike two people look (`look.Look`), when they are to be compared.
     unsteady: the cameras of Frigate whose picture comes late or with gaps (`unsteady`)."""
-    parked = [r for r in carlib.known(g, out, now) if r["kind"] == "parked"] if cars else []
+    parked, cars = None if cars is None else [r for r in carlib.known(g, out, now) if r["kind"] == "parked"], cars or []
     if look:
         look.follow(events)
-    V = engine.run(g, events, skip, parked, look)["visits"]
+    V, parked = engine.run(g, events, skip, parked, look)["visits"], parked or []
     gone = g.set["link_seconds"]
     unsteady = {c["id"] for c in g.site["cameras"] if c.get("frigate", c["id"]) in unsteady}
     tracked = {e["id"] for e in events if not e.get("end_time")}  # still in the image, even without a new place: standing still
@@ -738,7 +738,7 @@ def run(g, frigate, out, skip=(), listen=None, names=(), cars=False, look=None):
                 before_it = state[:]
                 carlib.look(g, feed.now(now), now, state)
                 carlib.write(out, carlib.history(g, before_it, state, now))
-            people, ended = cycle(g, boxed(fetch(frigate, now - g.set["window_seconds"]), boxes), now, out, written, skip, known, state, look, unsteady(frigate))
+            people, ended = cycle(g, boxed(fetch(frigate, now - g.set["window_seconds"]), boxes), now, out, written, skip, known, state if cars else None, look, unsteady(frigate))
             if cars:
                 carlib.keep(out, state)
                 tint(g, frigate, state, now)
