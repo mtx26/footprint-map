@@ -20,13 +20,14 @@ from .site import fitted
 from .walk import outline
 
 
-def block(cam, x, y, axis, size):
-    """The box, in the image, of a car standing there: [x0, y0, x1, y1] in pixels, or None when it is behind the camera."""
+def block(cam, x, y, axis, size, corners=.6):
+    """The box, in the image, of a car standing there: [x0, y0, x1, y1] in pixels, or None when it is behind the camera.
+    corners: the part of its width its ends keep, 1 for square ones."""
     length, width, height = size
     c, s, U = math.cos(math.radians(axis)), math.sin(math.radians(axis)), []
     for i in (-.5, .5):
         for j in (-.5, .5):
-            for z, k, m in ((.15, 1, .6), (.15, .8, 1), (height, .8, .8)):  # off the ground by its wheels, its corners round; the roof is shorter than the body
+            for z, k, m in ((.15, 1, corners), (.15, .8, 1), (height, .8, .8)):  # off the ground by its wheels, its corners round; the roof is shorter than the body
                 p = cam.project(x + i * k * length * c - j * m * width * s, y + i * k * length * s + j * m * width * c, z)
                 if p is None:
                     return None
@@ -36,14 +37,14 @@ def block(cam, x, y, axis, size):
     return [keep(min(u), cam.W), keep(min(v), cam.H), keep(max(u), cam.W), keep(max(v), cam.H)]
 
 
-def fit(cam, box, axes, size):
+def fit(cam, box, axes, size, corners=.6):
     """The place of the block that fills a box best, among these headings: (error in pixels, x, y, axis) or None."""
     p, best = cam.ground((box[0] + box[2]) / 2, box[3]), None
     if p is None:
         return None
 
     def off(x, y, a):
-        q = block(cam, x, y, a, size)
+        q = block(cam, x, y, a, size, corners)
         return math.inf if q is None else sum(abs(m - n) for m, n in zip(q, box)) / 4
     away = max(p[2], .1)  # its middle is behind its nearest side
     for a in axes:
@@ -286,7 +287,7 @@ def _follow(g, car, cam, boxes, size):
         else:
             if car["guessed"]:  # nobody saw it come: each image says how it could stand, the clearer the more it counts
                 for a in _axes(g, *p[1:3]):
-                    q = fit(cam, box, [a], size)
+                    q = fit(cam, box, [a], size, 1)  # on real boxes square corners place a car worse, but tell its long side from its short one far more often
                     car["turns"][str(a)] = car["turns"].get(str(a), 0) + 1 / (1 + q[0]) ** 2
                 car["axis_deg"] = float(max(car["turns"], key=car["turns"].get))
                 q = fit(cam, still, [car["axis_deg"]], size)
