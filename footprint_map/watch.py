@@ -257,9 +257,8 @@ def _trail(g, legs, doors=()):
         new = _leg(g, l)
         if out and out[-1]["kind"] == new["kind"] == "seen":  # two pieces joined with no way estimated between them
             a, b = out[-1]["points"][-1], new["points"][0]
-            way = _walked(g, a[1:], b[1:])
-            if len(way) > 2:
-                out.append({"kind": "estimated", "from": a[0], "to": b[0], "points": way})
+            if math.dist(a[1:], b[1:]) > g.step:  # closer, the two lines touch
+                out.append({"kind": "estimated", "from": a[0], "to": b[0], "points": _walked(g, a[1:], b[1:])})
         out.append(new)
     for a, b in zip(out, out[1:]):  # a way estimated goes from where the line before it ends to where the next begins
         if a["kind"] != b["kind"]:

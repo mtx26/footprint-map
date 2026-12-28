@@ -176,7 +176,11 @@ class WatchTest(unittest.TestCase):
         trail = watch._trail(g, [a, b])
         self.assertEqual([l["kind"] for l in trail], ["seen", "estimated", "seen"])
         self.assertTrue(walked(trail[1]["points"]))
-        self.assertEqual([l["kind"] for l in watch._trail(G, [a, b])], ["seen", "seen"])  # nothing in the way: straight on
+        before, dots, after = watch._trail(G, [a, b])  # nothing in the way: straight on, in dots, never a gap
+        self.assertEqual((dots["kind"], dots["points"]), ("estimated", [before["points"][-1][1:], after["points"][0][1:]]))
+        self.assertEqual((dots["from"], dots["to"]), (before["points"][-1][0], after["points"][0][0]))
+        near = {"kind": "seen", "points": [[9, *before["points"][-1][1:]], [12, *b["points"][-1][1:]]]}
+        self.assertEqual([l["kind"] for l in watch._trail(G, [a, near])], ["seen", "seen"])  # they touch already
         # Gone in by a door: the way drawn goes on to the door and touches it, in dots: no camera saw that stretch.
         went = {**event("front", [(0, 17.5, 5.5), (1, 16.7, 6.3), (2, 16.0, 7.0)]), "end_time": 2}
         (p,) = watch.cycle(H, [went], 3, self.out, set())[0]
