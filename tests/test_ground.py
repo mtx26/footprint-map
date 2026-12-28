@@ -216,7 +216,7 @@ class CameraTest(unittest.TestCase):
 
     def test_a_camera_that_draws_its_image_on_a_cylinder(self):
         # Many wide cameras straighten their own lens this way: upright things stay straight, level ones bow.
-        tube, flat = Camera({**self.CAM, "lens": "cylinder", "roll_deg": 0}), Camera({**self.CAM, "roll_deg": 0})
+        tube = Camera({**self.CAM, "lens": "cylinder", "roll_deg": 0})
         for x, y in ((13, 4), (16, 4.5), (11, 5), (17, 3.5)):
             gx, gy, _ = tube.ground(*tube.project(x, y))
             self.assertAlmostEqual(gx, x, delta=.01)
