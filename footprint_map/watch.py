@@ -49,6 +49,13 @@ def fetch(frigate, after):
     return list(out.values())
 
 
+def unsteady(frigate):
+    """The cameras whose picture comes late or with gaps, as Frigate judges their last hour (its `connection_quality`,
+    0.17 and later; none told by an older one). It holds a track by counting images: without images, it holds it on."""
+    with urllib.request.urlopen(f"{frigate.rstrip('/')}/api/stats", timeout=20) as f:
+        return {n for n, c in json.load(f).get("cameras", {}).items() if c.get("connection_quality") in ("poor", "unusable")}
+
+
 def _messages(url):
     """What a WebSocket sends, message by message, until it hangs up (an OSError). The standard library has no client:
     this one listens, and answers the pings that keep the line open."""
@@ -305,16 +312,18 @@ def _drawn(g, legs, doors=(), parked=()):
     return [{**l, "points": _past_cars(g, l["points"], during(*span(l)))} for l in _trail(g, legs, doors)]
 
 
-def cycle(g, events, now, out, written, skip=(), known=None, cars=(), look=None):
+def cycle(g, events, now, out, written, skip=(), known=None, cars=(), look=None, unsteady=()):
     """One look: writes the live state, adds the visits that ended to the journal. Returns both.
     known: what the journal taught (`learned`); the visits that end here are added to it.
     cars: the cars on the site now (`cars.look`); who gets in one or out of it is told on them.
-    look: how unlike two people look (`look.Look`), when they are to be compared."""
+    look: how unlike two people look (`look.Look`), when they are to be compared.
+    unsteady: the cameras of Frigate whose picture comes late or with gaps (`unsteady`)."""
     parked = [r for r in carlib.known(g, out, now) if r["kind"] == "parked"] if cars else []
     if look:
         look.follow(events)
     V = engine.run(g, events, skip, parked, look)["visits"]
     gone = g.set["link_seconds"]
+    unsteady = {c["id"] for c in g.site["cameras"] if c.get("frigate", c["id"]) in unsteady}
     tracked = {e["id"] for e in events if not e.get("end_time")}  # still in the image, even without a new place: standing still
     told = {e["id"]: max((q[1] for q in (e.get("data") or {}).get("path_data") or []), default=0) for e in events}  # the last sighting Frigate gave
     people, away = [], {v["id"]: 0 if tracked & set(v["tracks"]) else max(0, now - v["end"]) for v in V}
@@ -340,12 +349,16 @@ def cycle(g, events, now, out, written, skip=(), known=None, cars=(), look=None)
         # The doubt starts at the last place, even while Frigate holds the track: it keeps one a few seconds after
         # losing a person (`overlap_seconds`). Held longer with no sighting at all since, they stand still in the
         # image, no farther than a camera places one person twice (`join_distance_m`); with sightings the engine
-        # left out (feet hidden), they move and where is not known.
-        around = engine.radius(last, max(0, now - v["end"]), g.set)
-        if tracked & set(v["tracks"]) and now - v["end"] > g.set["overlap_seconds"] and max((told.get(i, 0) for i in v["tracks"]), default=0) <= v["end"]:
-            around = min(around, g.set["join_distance_m"])
+        # left out (feet hidden), they move and where is not known. Nor is it when the picture of the camera stalls:
+        # Frigate holds the track for want of images, and the person may be anywhere by now.
+        around, sight = engine.radius(last, max(0, now - v["end"]), g.set), now if tracked & set(v["tracks"]) else v["end"]
+        if sight - v["end"] > g.set["overlap_seconds"] and max((told.get(i, 0) for i in v["tracks"]), default=0) <= v["end"]:
+            if seen["camera"] in unsteady:
+                sight = v["end"]
+            else:
+                around = min(around, g.set["join_distance_m"])
         people.append({"id": v["id"], "name": v["name"], "x": round(x, 2), "y": round(y, 2), "radius_m": round(around, 1),
-                       "camera": seen["camera"], "since": v["start"], "last_seen": now if tracked & set(v["tracks"]) else v["end"], "doors": v["doors"],
+                       "camera": seen["camera"], "since": v["start"], "last_seen": sight, "doors": v["doors"],
                        "trail": _drawn(g, v["legs"], v["doors"], parked), **({"supposed": way} if way else {}), **({"from_car": got_out[v["id"]]} if v["id"] in got_out else {})})
     # A visit is known by its tracks: when its first ones are too old to be read, what is left is not another visit.
     ended = [v for v in V if now - v["end"] > gone and not (written | tracked) & set(v["tracks"])]
@@ -725,7 +738,7 @@ def run(g, frigate, out, skip=(), listen=None, names=(), cars=False, look=None):
                 before_it = state[:]
                 carlib.look(g, feed.now(now), now, state)
                 carlib.write(out, carlib.history(g, before_it, state, now))
-            people, ended = cycle(g, boxed(fetch(frigate, now - g.set["window_seconds"]), boxes), now, out, written, skip, known, state, look)
+            people, ended = cycle(g, boxed(fetch(frigate, now - g.set["window_seconds"]), boxes), now, out, written, skip, known, state, look, unsteady(frigate))
             if cars:
                 carlib.keep(out, state)
                 tint(g, frigate, state, now)
