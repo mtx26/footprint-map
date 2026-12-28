@@ -46,6 +46,17 @@ class PlaceTest(unittest.TestCase):
         corner = [cam.project(x + i * length / 2 * c - j * width / 2 * s, y + i * length / 2 * s + j * width / 2 * c, .15) for i in (-1, 1) for j in (-1, 1)]
         self.assertLess(cars.block(cam, x, y, a, SIZE)[3], max(v for _, v in corner) - 5)
 
+    def test_feet_seen_just_over_a_parked_car_are_not_hidden(self):
+        """The edge of a roof is lower than its top and the corners of a car are round: feet seen just over them, far behind, are in sight."""
+        c = {"x": 0, "y": 0, "height_m": 2.6}
+        hidden = lambda car, x, y: cars.hidden(G, c, (x, y, math.hypot(x, y)), [car])
+        along = {"x": 4.5, "y": 0, "axis_deg": 0}
+        self.assertIsNone(hidden(along, 13.6, 0))  # the line of sight leaves the roof 1.4 m above the ground
+        self.assertIsNotNone(hidden(along, 11.5, 0))  # and here 1.2 m
+        across = lambda u, v: {"x": 5 - (u + v) * math.sqrt(.5), "y": (u - v) * math.sqrt(.5), "axis_deg": -45}  # turned so that the sight crosses it at right angles to its corner, at (u, v) from its middle
+        self.assertIsNone(hidden(across(-1.8, .775), 6.5, 0))
+        self.assertIsNotNone(hidden(across(-1.5, .6), 6.5, 0))
+
     def test_a_box_inside_a_bigger_one_is_the_same_car(self):
         self.assertEqual(cars.outer({"a": [0, 0, 100, 100], "b": [10, 10, 50, 90], "c": [80, 0, 200, 100]}), {"a", "c"})
 

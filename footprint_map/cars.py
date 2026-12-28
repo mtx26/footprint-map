@@ -88,18 +88,24 @@ def _two(g, a, b, size):
     return bool(p and q) and math.dist(p[1:3], q[1:3]) > g.set["car_same_m"]
 
 
+def _across(car, x, y):
+    """A point seen from the middle of a car: how far along it, and how far across."""
+    cx, cy = car.get("home") or (car["x"], car["y"])
+    c, s = math.cos(math.radians(car["axis_deg"])), math.sin(math.radians(car["axis_deg"]))
+    return abs((x - cx) * c + (y - cy) * s), abs(-(x - cx) * s + (y - cy) * c)
+
+
 def apart(car, x, y, size):
     """How far a point is from the body of a car, where it stands or last stood."""
-    cx, cy = car["home"] or (car["x"], car["y"])
-    c, s = math.cos(math.radians(car["axis_deg"])), math.sin(math.radians(car["axis_deg"]))
-    u, v = (x - cx) * c + (y - cy) * s, -(x - cx) * s + (y - cy) * c
-    return math.hypot(max(0, abs(u) - size[0] / 2), max(0, abs(v) - size[1] / 2))
+    u, v = _across(car, x, y)
+    return math.hypot(max(0, u - size[0] / 2), max(0, v - size[1] / 2))
 
 
 def hidden(g, c, feet, parked):
     """The first of these parked cars that stands between a camera and the ground where feet seem to be (x, y, distance):
     how far from the camera its body begins and ends on that line, or None when the feet are seen. What a person stands
-    against does not hide them, as in `Ground.hides`; the roof is shorter and narrower than the body, as in `block`."""
+    against does not hide them, as in `Ground.hides`; its corners are round and its roof shorter and narrower than the body,
+    as in `block`, and its edge a little lower than its top: feet seen just over it are in sight."""
     size, d = _size(g), math.hypot(feet[0] - c["x"], feet[1] - c["y"])
     step = g.set["person_radius_m"]
     for r in sorted(parked, key=lambda r: math.hypot(r["x"] - c["x"], r["y"] - c["y"])):
@@ -107,9 +113,11 @@ def hidden(g, c, feet, parked):
         for i in range(int(d / step) + 1):
             q = i * step
             high, at = c["height_m"] * (1 - q / d) / size[2], [c[k] + (v - c[k]) * q / d for k, v in zip("xy", feet)]
-            if not apart({**r, "home": None}, *at, size):
+            u, v = (2 * p / n for p, n in zip(_across({**r, "home": None}, *at), size))  # 1 at its ends and at its sides
+            if max(u, v) <= 1:
                 over.append(q)
-                hides |= high < 1 and q < d - 2 * step and not apart({**r, "home": None}, *at, [v * (1 - .2 * high) for v in size])
+                k = 1 - .2 * high
+                hides |= high < .93 and q < d - 2 * step and max(u, v) <= k and 2 * u + v <= 2.6 * k
         if hides:
             return over[0], over[-1]
     return None
