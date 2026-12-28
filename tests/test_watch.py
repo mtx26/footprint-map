@@ -54,6 +54,24 @@ class WatchTest(unittest.TestCase):
         people, ended = watch.cycle(H, [still], 3 + 2 * G.set["link_seconds"], self.out, set())
         self.assertEqual((len(people), ended), (1, []))  # nor is their visit over
 
+    def test_someone_held_for_want_of_images_is_not_taken_for_standing_still(self):
+        """A camera whose picture stalls: Frigate counts the images without a person, and holds the track while none comes."""
+        held, now = {**WALK[0], "end_time": None}, 3 + 20
+        look = lambda *a, **k: watch.cycle(G, [held], now, self.out, set(), *a, **k)[0][0]
+        name = next(c.get("frigate", c["id"]) for c in SITE["cameras"] if c["id"] == "front")
+        steady, stalled = look(), look(unsteady={name})
+        self.assertEqual((steady["last_seen"], steady["radius_m"]), (now, G.set["join_distance_m"]))
+        self.assertEqual(stalled["last_seen"], 3)  # where they were last placed, no longer seen there
+        self.assertGreater(stalled["radius_m"], G.set["doubt_reach_m"])
+        self.assertEqual(look(unsteady={"another"}), steady)
+        early = watch.cycle(G, [held], 6, self.out, set(), unsteady={name})[0][0]
+        self.assertEqual(early["last_seen"], 6)  # just placed: images do come
+
+    def test_the_cameras_whose_picture_stalls_are_those_frigate_says(self):
+        told = {"cameras": {"a": {"connection_quality": "unusable"}, "b": {"connection_quality": "fair"}, "c": {}, "d": {"connection_quality": "poor"}}}
+        with mock.patch.object(watch.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(told).encode())):
+            self.assertEqual(watch.unsteady("http://frigate/"), {"a", "d"})
+
     def test_the_doubt_starts_at_the_last_place_even_while_frigate_holds_the_track(self):
         held = {**WALK[0], "end_time": None}  # last placed at 3 s; Frigate keeps a track a few seconds after losing the person
         (at,), (soon,) = watch.cycle(G, [held], 3, self.out, set())[0], watch.cycle(G, [held], 7, self.out, set())[0]
