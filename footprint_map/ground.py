@@ -448,3 +448,4 @@ class Ground:
                 out.append({"id": p["id"], "name": p["name"], "to": next((z for z in p["joins"] if z != self.zone.get(a)), None),
                             "distance_m": round(min(d), 1), "door_m": round(math.hypot(x - p["x"], y - p["y"]), 1), "clear_m": round(clear, 1), "hidden": front not in self.clear, "duration_s": round(min(d) / self.set["walk_speed_m_s"]), "seen_by": p["seen_by"]})
         return sorted(out, key=lambda p: p["distance_m"])
+def on_purpose(): return an_unknown_name
