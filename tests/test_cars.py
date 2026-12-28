@@ -38,6 +38,14 @@ class PlaceTest(unittest.TestCase):
             low = CAM["front"].ground((box[0] + box[2]) / 2, box[3])
             self.assertGreater(math.dist(low[:2], (x, y)), .7)  # as people are placed, it would be well off its middle
 
+    def test_a_car_has_round_corners(self):
+        """Seen from a corner, the box of a real car ends before that of a plain block of its size: taken for one, it is put
+        too far."""
+        cam, (x, y, a), (length, width, _) = CAM["front"], (17, 7, 40), SIZE
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        corner = [cam.project(x + i * length / 2 * c - j * width / 2 * s, y + i * length / 2 * s + j * width / 2 * c, .15) for i in (-1, 1) for j in (-1, 1)]
+        self.assertLess(cars.block(cam, x, y, a, SIZE)[3], max(v for _, v in corner) - 5)
+
     def test_a_box_inside_a_bigger_one_is_the_same_car(self):
         self.assertEqual(cars.outer({"a": [0, 0, 100, 100], "b": [10, 10, 50, 90], "c": [80, 0, 200, 100]}), {"a", "c"})
 
@@ -101,6 +109,14 @@ class FollowTest(unittest.TestCase):
             (car,) = got
             self.assertEqual((car["moving"], car["axis_deg"]), (False, 0))
             self.assertLess(math.dist((car["x"], car["y"]), (20.5, 6)), .8)
+
+    def test_a_box_that_changes_tells_no_heading(self):
+        """First seen by a part of it alone, a parked car seems to go to where it stands: it is not turned that way."""
+        state = []
+        for now in range(60):
+            (car,) = self.look(state, [seen("p", [(t, *((20.5, 6) if t > 5 else (20.5, 3.6 + .4 * t)), 0) for t in range(now + 1)])], now)
+        self.assertEqual((car["moving"], car["axis_deg"], car["guessed"]), (False, 0, True))
+        self.assertLess(math.dist((car["x"], car["y"]), (20.5, 6)), .3)
 
     def test_two_cars_seen_together_are_never_one(self):
         """The first has not stood long when the second is told of; both go on being seen."""

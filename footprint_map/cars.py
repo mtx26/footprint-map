@@ -26,8 +26,8 @@ def block(cam, x, y, axis, size):
     c, s, U = math.cos(math.radians(axis)), math.sin(math.radians(axis)), []
     for i in (-.5, .5):
         for j in (-.5, .5):
-            for z, k in ((.15, 1), (height, .8)):  # off the ground by its wheels; the roof is shorter than the body
-                p = cam.project(x + i * k * length * c - j * k * width * s, y + i * k * length * s + j * k * width * c, z)
+            for z, k, m in ((.15, 1, .6), (.15, .8, 1), (height, .8, .8)):  # off the ground by its wheels, its corners round; the roof is shorter than the body
+                p = cam.project(x + i * k * length * c - j * m * width * s, y + i * k * length * s + j * m * width * c, z)
                 if p is None:
                     return None
                 U.append(p)
@@ -301,10 +301,12 @@ def _follow(g, car, cam, boxes, size):
             half = len(lately) // 2
             a, b = ([statistics.median(q[k] for q in part) for k in (0, 1)] for part in (lately[:half] or lately, lately[half:]))
             if math.dist(a, b) <= s["car_moved_m"]:  # its middle place: a box that changes makes it jump, not go
-                if math.dist(b, car["was"][:2]) <= s["car_same_m"]:
-                    _put_back(car)
+                if math.dist(b, car["was"][:2]) < s["car_passage_m"]:  # as far as a box that changes makes it jump: that way tells no heading
+                    car["axis_deg"], car["off"] = car["was"][2], 1e9
+                    car["x"], car["y"] = (round(v, 2) for v in fit(cam, still, [car["axis_deg"]], size)[1:3])
                 else:
-                    car["moving"], car["guessed"], car["shake"], car["home"] = False, False, 0, [car["x"], car["y"]]
+                    car["guessed"], car["shake"] = False, 0
+                car["moving"], car["home"] = False, [car["x"], car["y"]]
                 car["stood"] = True
 
 
