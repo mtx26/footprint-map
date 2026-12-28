@@ -581,8 +581,9 @@ def smooth(points, settings):
 
     As a navigator does (a Kalman filter, constant velocity): place and pace are told together. Between two
     sightings the person goes on at their pace and the doubt grows, the more as a walker may have changed pace or
-    direction (`pace_change_m_s2`); each sighting, known to `sighting_noise_m`, sets both right."""
-    r, q, out = settings["sighting_noise_m"] ** 2, settings["pace_change_m_s2"] ** 2, []
+    direction (`pace_change_m_s2`); each sighting, known to `sighting_noise_m`, sets both right. Then what came after
+    sets right each place but the last (Rauch, Tung and Striebel): else the way would go on straight past a turn."""
+    r, q, out, doubt = settings["sighting_noise_m"] ** 2, settings["pace_change_m_s2"] ** 2, [], []
     for t, px, py in points:
         if not out:  # the pace is not known yet: any way, at a walk
             x, y, vx, vy, p11, p12, p22 = px, py, 0, 0, r, 0, settings["walk_speed_m_s"] ** 2
@@ -597,6 +598,16 @@ def smooth(points, settings):
             if fast > 1:  # two sightings a blink apart can say anything: nobody goes faster
                 vx, vy = vx / fast, vy / fast
         out.append([t, x, y, math.sqrt(p11), vx, vy])
+        doubt.append((p11, p12, p22))
+    for a, b, (p11, p12, p22) in reversed(list(zip(out, out[1:], doubt))):
+        dt = b[0] - a[0]
+        c12 = p12 + dt * p22
+        m11, m12, m22 = p11 + dt * (p12 + c12) + q * dt ** 4 / 4, c12 + q * dt ** 3 / 2, p22 + q * dt * dt
+        if det := m11 * m22 - m12 * m12:
+            k = ((p11 + dt * p12) * m22 - p12 * m12) / det, (p12 * m11 - (p11 + dt * p12) * m12) / det, (c12 * m22 - p22 * m12) / det, (p22 * m11 - c12 * m12) / det
+            for i in (1, 2):
+                e, f = b[i] - a[i] - a[i + 3] * dt, b[i + 3] - a[i + 3]
+                a[i], a[i + 3] = a[i] + k[0] * e + k[1] * f, a[i + 3] + k[2] * e + k[3] * f
     return out
 
 
