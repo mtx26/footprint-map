@@ -20,14 +20,15 @@ from .site import fitted
 from .walk import outline
 
 
-def block(cam, x, y, axis, size):
-    """The box, in the image, of a car standing there: [x0, y0, x1, y1] in pixels, or None when it is behind the camera."""
+def block(cam, x, y, axis, size, corners=.6):
+    """The box, in the image, of a car standing there: [x0, y0, x1, y1] in pixels, or None when it is behind the camera.
+    corners: the part of its width its ends keep, 1 for square ones."""
     length, width, height = size
     c, s, U = math.cos(math.radians(axis)), math.sin(math.radians(axis)), []
     for i in (-.5, .5):
         for j in (-.5, .5):
-            for z, k in ((.15, 1), (height, .8)):  # off the ground by its wheels; the roof is shorter than the body
-                p = cam.project(x + i * k * length * c - j * k * width * s, y + i * k * length * s + j * k * width * c, z)
+            for z, k, m in ((.15, 1, corners), (.15, .8, 1), (height, .8, .8)):  # off the ground by its wheels, its corners round; the roof is shorter than the body
+                p = cam.project(x + i * k * length * c - j * m * width * s, y + i * k * length * s + j * m * width * c, z)
                 if p is None:
                     return None
                 U.append(p)
@@ -36,14 +37,14 @@ def block(cam, x, y, axis, size):
     return [keep(min(u), cam.W), keep(min(v), cam.H), keep(max(u), cam.W), keep(max(v), cam.H)]
 
 
-def fit(cam, box, axes, size):
+def fit(cam, box, axes, size, corners=.6):
     """The place of the block that fills a box best, among these headings: (error in pixels, x, y, axis) or None."""
     p, best = cam.ground((box[0] + box[2]) / 2, box[3]), None
     if p is None:
         return None
 
     def off(x, y, a):
-        q = block(cam, x, y, a, size)
+        q = block(cam, x, y, a, size, corners)
         return math.inf if q is None else sum(abs(m - n) for m, n in zip(q, box)) / 4
     away = max(p[2], .1)  # its middle is behind its nearest side
     for a in axes:
@@ -285,10 +286,11 @@ def _follow(g, car, cam, boxes, size):
             car["x"], car["y"] = (round(v, 2) for v in here)
         else:
             if car["guessed"]:  # nobody saw it come: each image says how it could stand, the clearer the more it counts
-                for a in _axes(g, *p[1:3]):
-                    q = fit(cam, box, [a], size)
+                axes = _axes(g, *p[1:3])
+                for a in axes:
+                    q = fit(cam, box, [a], size, 1 if len(axes) < 3 else .6)  # on real boxes square corners place a car worse, but tell the two sides of an area apart far more often
                     car["turns"][str(a)] = car["turns"].get(str(a), 0) + 1 / (1 + q[0]) ** 2
-                car["axis_deg"] = float(max(car["turns"], key=car["turns"].get))
+                car["axis_deg"] = float(max(axes if len(axes) < 3 else car["turns"], key=lambda a: car["turns"][str(a)]))  # on an area, not one read before it came there
                 q = fit(cam, still, [car["axis_deg"]], size)
                 if q[0] + s["car_clearer_px"] < car["off"] and math.dist(q[1:3], car["home"]) <= s["car_length_m"]:
                     car["off"], car["home"] = q[0], list(q[1:3])  # its first box was perhaps a part of it
@@ -301,10 +303,12 @@ def _follow(g, car, cam, boxes, size):
             half = len(lately) // 2
             a, b = ([statistics.median(q[k] for q in part) for k in (0, 1)] for part in (lately[:half] or lately, lately[half:]))
             if math.dist(a, b) <= s["car_moved_m"]:  # its middle place: a box that changes makes it jump, not go
-                if math.dist(b, car["was"][:2]) <= s["car_same_m"]:
-                    _put_back(car)
+                if math.dist(b, car["was"][:2]) < s["car_passage_m"]:  # as far as a box that changes makes it jump: that way tells no heading
+                    car["axis_deg"], car["off"] = car["was"][2], 1e9
+                    car["x"], car["y"] = (round(v, 2) for v in fit(cam, still, [car["axis_deg"]], size)[1:3])
                 else:
-                    car["moving"], car["guessed"], car["shake"], car["home"] = False, False, 0, [car["x"], car["y"]]
+                    car["guessed"], car["shake"] = False, 0
+                car["moving"], car["home"] = False, [car["x"], car["y"]]
                 car["stood"] = True
 
 
