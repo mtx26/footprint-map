@@ -62,7 +62,7 @@ A visit is one person from the first sighting to the last: the pieces of one cam
 The same program runs from the image `ghcr.io/mtx26/footprint-map` (non-root, it writes only in the folder it is given):
 
 ```sh
-docker run --rm --read-only -v ./my-site.json:/site.json:ro -v ./state:/state ghcr.io/mtx26/footprint-map:0.15.2 watch /site.json http://frigate:5000 /state
+docker run --rm --read-only -v ./my-site.json:/site.json:ro -v ./state:/state ghcr.io/mtx26/footprint-map:0.16.0 watch /site.json http://frigate:5000 /state
 ```
 
 ## Tests
