@@ -128,12 +128,12 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(engine.tracks([e], G)[0]["points"], plain)
 
     def test_feet_behind_a_parked_car_are_not_on_the_ground_seen_over_it(self):
-        # Behind a car 4 to 6 m from the camera, they are seen from 1.2 m up: read as feet, that is as far again behind it.
+        # Behind a car 4 to 6 m from the camera, they are seen from 1.15 m up: read as feet, that is as far again behind it.
         cam, d = CAM["front"], math.hypot(*CAM["front"].fwd[:2])
         on = lambda far: (cam.x + far * cam.fwd[0] / d, cam.y + far * cam.fwd[1] / d)
         car = dict(zip("xy", on(5)), axis_deg=70, start=0, end=None)
         e, top = event("front", [(0, *on(6.8)), (1, *on(6.8))]), cam.project(*on(6.8), 1.65)[1] / 720
-        low = cam.project(*on(6.8), 1.2)[1] / 720
+        low = cam.project(*on(6.8), 1.15)[1] / 720
         e["data"]["path_data"] = [[[.5, low], 0], [[.5, low], 1]]
         e["data"]["boxes"] = [[[.45, top, .1, low - top], 0], [[.45, top, .1, low - top], 1]]
         place = lambda e, *parked: math.dist(engine.run(G, [copy.deepcopy(e)], (), parked)["visits"][0]["legs"][-1]["points"][-1][1:], (cam.x, cam.y))
