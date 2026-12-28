@@ -50,6 +50,33 @@ class EngineTest(unittest.TestCase):
         self.assertEqual([p[0] for p in cut["points"]], [0, .5])
         self.assertAlmostEqual(math.dist(cut["points"][0][1:], (cam["x"], cam["y"])), lowest[2] / 2, delta=.3)
 
+    def test_feet_hidden_by_a_fence_do_not_put_someone_in_the_street_beyond_it(self):
+        """Head and chest above the fence of the street: the bottom of their box is on it, and the ground seen there is the street."""
+        s = copy.deepcopy(SITE)
+        next(p for p in s["spaces"] if p["id"] == "street")["away"] = True
+        s["cameras"][0].update(yaw_deg=20, pitch_deg=12)
+        s["elements"].append({"id": "low", "name": "Low fence", "does": "line", "look": "wood", "height_m": 1.5, "shape": {"form": "points", "points": [[13.2, 6], [15.2, 6]]}})
+        g, cam = Ground(s), Camera(s["cameras"][0])
+        x, y = 14.0, 5.0  # in the garden, a metre behind that fence
+        k = (cam.y - 6) / (cam.y - y)
+        u, bottom = cam.project(cam.x + (x - cam.x) * k, 6, 1.5)  # where the fence cuts them
+        top = cam.project(x, y, g.set["person_height_m"])[1]
+        beyond = cam.ground(u, bottom)
+        self.assertEqual(g.zone.get(g.at(*beyond[:2])), "street")
+        e = {"id": "a", "camera": "front", "label": "person", "start_time": 0, "end_time": 9, "data": {
+            "path_data": [[[u / cam.W, bottom / cam.H], t] for t in (0, .4)], "boxes": [[[u / cam.W - .02, top / cam.H, .04, (bottom - top) / cam.H], 0]]}}
+        (track,) = engine.tracks([e], g)
+        self.assertIsNone(track["left"])
+        for p in track["points"]:
+            self.assertLess(math.dist(p[1:], (x, y)), .8)
+            self.assertIn(p[0], track["rough"])  # guessed: it does not choose a door by itself
+        # Seen as far as the street by their head too: they are in the street, and nobody is followed there.
+        far = cam.ground(u, bottom)
+        e["data"]["boxes"] = [[[u / cam.W - .02, cam.project(*far[:2], g.set["person_height_m"])[1] / cam.H, .04, .1], 0]]
+        self.assertEqual(engine.tracks([e], g), [])
+        del e["data"]["boxes"]  # no whole box: nothing tells, as before
+        self.assertEqual(engine.tracks([e], g), [])
+
     def cut(self, tall=1.65, far=1.8, late=0, **box):
         """Someone so close to the front camera that their feet are under its image, and how far from it they are placed."""
         cam = CAM["front"]
