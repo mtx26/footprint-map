@@ -411,7 +411,14 @@ def _unsure(eye, x, y, s):
     return math.tan(math.radians(s["place_doubt_deg"])) * ((x - eye[0]) ** 2 + (y - eye[1]) ** 2 + eye[2] ** 2) / eye[2]
 
 
-def _door(g, points, direction, rough={}, eye=None, doubt=False):
+def _set_down(g, t, direction, parked, soon):
+    """The cars that stopped at most `soon` seconds before that time (out), or left at most so long after it (in): the
+    movable area each stood in, and where. One that stays there tells nothing: people walk past it."""
+    since = lambda r: t - r["start"] if direction == "out" else math.inf if r["end"] is None else r["end"] - t
+    return [(area, r) for r in parked or () if 0 <= since(r) <= soon and (area := g.parked.get(g.at(r["x"], r["y"])))]
+
+
+def _door(g, points, direction, rough={}, eye=None, doubt=False, parked=None):
     """The door within reach of where a person was lost (in) or found (out), if any.
 
     A camera tells of a person a moment after they came out, and loses them a moment before they go in: the door is
@@ -431,8 +438,18 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False):
     By as much, a door in plain view that only their walk leads to must be within reach, to be gone through for sure.
 
     doubt: the visit was cut there, they most likely went on: only a door right in front of which they
-    were seen for sure (`door_front_m`) is told."""
+    were seen for sure (`door_front_m`) is told.
+
+    parked: where cars stood, and when; None when they are not followed. Next to one that had just stopped, or left just
+    after (`scene_seconds`), they came or left with it, whatever door is there. Among what is parked, they did when a car
+    of that area moved within `link_seconds`; not followed, their place alone says it."""
     t, x, y = points[0 if direction == "out" else -1]
+    vehicle = lambda area: [{"door": area, "direction": direction, "time": t, "place": None, "indoors": False, "home": False, "towards": False, "vehicle": True}]
+    if not doubt and t not in rough:
+        size = [g.set[k] for k in ("car_length_m", "car_width_m")]
+        for area, r in _set_down(g, t, direction, parked, g.set["scene_seconds"]):
+            if carlib.apart({**r, "home": None}, x, y, size) <= g.set["vehicle_reach_m"]:
+                return vehicle(area)
     reach = g.set["door_reach_m"]
     off = _unsure(eye, x, y, g.set) if eye else 0
     spots, passed = [(x, y)], set()
@@ -475,9 +492,9 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False):
     there = doors(spots[-1]) if len(spots) > 1 else []
     near = here or there
     if not near:  # no door: among what is parked, they came or left with it
-        parked = None if guessed or doubt else g.parked.get(g.at(x, y))
-        if parked:
-            return [{"door": parked, "direction": direction, "time": t, "place": None, "indoors": False, "home": False, "towards": False, "vehicle": True}]
+        area = None if guessed or doubt else g.parked.get(g.at(x, y))
+        if area and (parked is None or any(area == a for a, _ in _set_down(g, t, direction, parked, g.set["link_seconds"]))):
+            return vehicle(area)
         if guessed:
             return []
         here, there = doors((x, y), 1), doors(spots[-1], 1) if len(spots) > 1 else []
@@ -498,7 +515,7 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False):
              "unseen": near[0]["hidden"]}]  # unseen: no camera sees well the ground in front of it
 
 
-def visits(T, links, g, cut=(), doubt=((), ())):
+def visits(T, links, g, cut=(), doubt=((), ()), parked=None):
     """Tracks, estimated ways and doors of one person, from the first sighting to the last.
     doubt: the tracks cut from what follows, and from what comes before, for want of telling two people apart:
     no door is told there, but one right in front of which they were seen."""
@@ -509,7 +526,7 @@ def visits(T, links, g, cut=(), doubt=((), ())):
     out = []
     for i in sorted(first):
         t0 = T[i]["points"][0][0]
-        v = {"id": T[i]["id"], "name": None, "start": t0, "tracks": [], "cameras": [], "legs": [], "doors": _door(g, T[i]["points"], "out", T[i]["rough"], eyes[T[i]["camera"]], i in doubt[1])}
+        v = {"id": T[i]["id"], "name": None, "start": t0, "tracks": [], "cameras": [], "legs": [], "doors": _door(g, T[i]["points"], "out", T[i]["rough"], eyes[T[i]["camera"]], i in doubt[1], parked)}
         walk, rough = [], {}  # the last pieces Frigate cut one walk into: together they tell where it was going
         while True:
             a = T[i]
@@ -534,7 +551,7 @@ def visits(T, links, g, cut=(), doubt=((), ())):
             i = j
         t1 = T[i]["points"][-1][0]
         v["end"] = t1
-        v["doors"] += _door(g, walk, "in", rough, eyes[T[i]["camera"]], i in doubt[0])
+        v["doors"] += _door(g, walk, "in", rough, eyes[T[i]["camera"]], i in doubt[0], parked)
         if i in cut:  # someone found later may be them going on: not told, but they are not two
             v["taken_up"] = T[cut[i]]["points"][0][0]
         gone = T[i].get("left")
@@ -549,14 +566,14 @@ def visits(T, links, g, cut=(), doubt=((), ())):
     return out
 
 
-def run(g, events, skip=(), parked=(), look=None):
-    T = absorb(tracks(events, g, skip, parked), g)
+def run(g, events, skip=(), parked=None, look=None):
+    T = absorb(tracks(events, g, skip, parked or ()), g)
     C, cut = candidates(T, g), {}  # cut: the links taken away, from a track to the one that may go on from it
     links = _told(T, C, chains(T, g, C), g, cut, look)
     doubt = set(cut), set(cut.values())  # they went on, as one of the people found after, or came from one lost before
     links = _alone(T, links, g, cut)
     kinds = [k for _, k, _ in links.values()]
-    V = visits(T, links, g, cut, doubt)
+    V = visits(T, links, g, cut, doubt, parked)
     return {"visits": V, "counts": {"events": len(events), "tracks": len(T), "absorbed": sum(len(t["also"]) for t in T), "visits": len(V),
                                     **{k: kinds.count(k) for k in ("join", "handover", "link")}, "doors": sum(len(v["doors"]) for v in V)}}
 
