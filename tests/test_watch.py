@@ -186,6 +186,23 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(p["trail"][-2]["points"][-1][0], 2)  # the places seen are left as they were
         self.assertAlmostEqual(p["x"], 16, delta=.5)          # and so is the place written for the measures
 
+    def test_a_way_drawn_is_one_line_that_turns_where_they_turned(self):
+        # Along the garden, then square to the left: what came after the corner is known, the line does not go on past it.
+        walk = [[i, 18.5 + min(i, 4), 18 - max(0, i - 4)] for i in range(8)]
+        points = watch._leg(G, {"kind": "seen", "points": walk})["points"]
+        self.assertLess(max(p[1] for p in points), 22.5 + .15)
+        self.assertEqual((points[0][0], points[-1][0]), (0, 7))
+        self.assertEqual([p[0] for p in points], sorted(p[0] for p in points))
+        turns = [math.degrees(abs(math.remainder(math.atan2(c[2] - b[2], c[1] - b[1]) - math.atan2(b[2] - a[2], b[1] - a[1]), 2 * math.pi))) for a, b, c in zip(points, points[1:], points[2:])]
+        self.assertLess(max(turns), 60)  # a bend, not a corner of 90 degrees
+        # A way estimated begins and ends where the lines drawn before and after it do, not at the places they were steadied from.
+        a = {"kind": "seen", "points": [[0, 12.5, 5], [1, 13.5, 5], [2, 14.2, 5.7]]}
+        b = {"kind": "seen", "points": [[8, 17.2, 4.3], [9, 18, 5], [10, 19, 5]]}
+        way = {"kind": "estimated", "from": 2, "to": 8, "points": [[14.2, 5.7], [15.5, 5], [17.2, 4.3]]}
+        before, dots, after = watch._trail(G, [a, way, b])
+        self.assertEqual((dots["points"][0], dots["points"][-1]), (before["points"][-1][1:], after["points"][0][1:]))
+        self.assertEqual(way["points"][0], [14.2, 5.7])  # a drawing only: the visit is left as it was
+
     def test_a_way_drawn_goes_around_a_parked_car(self):
         car = {"kind": "parked", "x": 22, "y": 6, "axis_deg": 90, "start": 0, "end": 100}
         on = lambda P: any(abs(a[0] + (b[0] - a[0]) * i / 40 - 22) < .8 and abs(a[1] + (b[1] - a[1]) * i / 40 - 6) < 2 for a, b in zip(P, P[1:]) for i in range(41))
@@ -202,7 +219,8 @@ class WatchTest(unittest.TestCase):
             self.assertTrue(on([p[1:] for p in watch._drawn(G, [seen], (), [{**car, "start": start, "end": end}])[0]["points"]]))
         # Who gets in it is taken to it; a car across the whole garden leaves the way as it was.
         for leg, cars in (({"kind": "seen", "points": [[10, 20, 6], [16, 22, 6]]}, [car]), (seen, [{**car, "y": y} for y in (4, 8, 12, 16, 20)])):
-            self.assertEqual(watch._drawn(G, [leg], (), cars), watch._drawn(G, [leg]))
+            places = lambda *cars: [p for p in watch._drawn(G, [leg], (), *cars)[0]["points"] if len(p) == 2 or p[0] in {q[0] for q in leg["points"]}]
+            self.assertEqual(places(cars), places())  # but for the bends between the places seen
         # Seen a little in its side, they are beside it.
         (leg,) = watch._drawn(G, [{"kind": "seen", "points": [[10, 20, 6], [16, 21.4, 6]]}], (), [car])
         self.assertAlmostEqual(leg["points"][-1][1], 21, delta=.15)
@@ -455,7 +473,7 @@ class WatchTest(unittest.TestCase):
         (p,) = json.loads(get("/api/live"))["people"]
         self.assertEqual((p["name"], [l["kind"] for l in p["trail"]][-3:]), ("Ada", ["seen", "estimated", "seen"]))
         seen, way, _ = p["trail"][-3:]  # with their times: the page moves the dot along them, between two looks
-        self.assertEqual(([len(q) for q in seen["points"]], seen["points"][0][0], seen["points"][-1][0], way["from"], way["to"]), ([3, 3], 0, 3, 3, 6.5))
+        self.assertEqual(({len(q) for q in seen["points"]}, seen["points"][0][0], seen["points"][-1][0], way["from"], way["to"]), ({3}, 0, 3, 3, 6.5))
         self.assertEqual(json.loads(get("/api/journal")), {"visits": [], "more": False, "cars": [], "more_cars": False, "clips": {}})
         self.assertEqual({e["name"] for e in drawn["elements"]}, {e["name"] for e in G.site["elements"] if e["look"] != "invisible"})
         # A page of another site reaches this one through a name that resolves here: only an address or a name given is answered.

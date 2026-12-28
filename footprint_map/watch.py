@@ -211,6 +211,22 @@ def _timed(P, t0, t1):
     return [[round(t0 + (t1 - t0) * d / (far[-1] or 1), 2), round(x, 2), round(y, 2)] for d, (x, y) in zip(far, P)]
 
 
+def _curved(g, a, b):
+    """The way between two places [time, x, y, vx, vy] that turns as the paces at both ends say, instead of at a sharp
+    corner; None when something closed is on it, or when it would leave the straight line by more than a step aside."""
+    dt, d = b[0] - a[0], math.dist(a[1:3], b[1:3])
+    n, out = int(d / g.set["drawn_step_m"]), []
+    for i in range(1, n):
+        f = i / n
+        at = [(1 + 2 * f) * (1 - f) ** 2 * p + f * (1 - f) ** 2 * dt * v + f * f * (3 - 2 * f) * q - f * f * (1 - f) * dt * w
+              for p, v, q, w in ((a[1], a[3], b[1], b[3]), (a[2], a[4], b[2], b[4]))]
+        k = g.at(*at)
+        if k < 0 or g.c[k] >= 2 or math.dist(at, (a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f)) > d / 4:
+            return None
+        out.append([round(a[0] + dt * f, 2), round(at[0], 2), round(at[1], 2)])
+    return out
+
+
 def _leg(g, l):
     """A leg as the map draws it: where the person was seen, steadied, on ground one can stand on and by ways one
     can walk, with the times; or the way estimated, with when."""
@@ -219,14 +235,17 @@ def _leg(g, l):
     kept, key = engine._kept(g, "legs"), (len(l["points"]), *l["points"][0], *l["points"][-1])
     if key not in kept:
         P = []
-        for t, x, y, *_ in engine.smooth(l["points"], g.set):
+        for t, x, y, _, vx, vy in engine.smooth(l["points"], {**g.set, "sighting_noise_m": g.set["drawn_noise_m"]}):
             k = g.free(x, y)  # steadied into a wall: back onto the ground
-            P.append([t, *(g.xy(k) if k is not None else (x, y))])
-        out = [[round(v, 2) for v in P[0]]]
+            P.append([t, *((x, y) if k in (None, g.at(x, y)) else g.xy(k)), vx, vy])
+        out, bends = [[round(v, 2) for v in P[0][:3]]], set()
         for a, b in zip(P, P[1:]):
-            out += _timed(_walked(g, a[1:], b[1:]), a[0], b[0])[1:]
-        kept[key] = out
-    return {"kind": "seen", "points": kept[key]}
+            way = _timed(_walked(g, a[1:3], b[1:3]), a[0], b[0])[1:]
+            bend = len(way) == 1 and _curved(g, a, b) or []
+            bends |= {p[0] for p in bend}
+            out += bend + way
+        kept[key] = out, bends
+    return {"kind": "seen", "points": kept[key][0], "bends": kept[key][1]}  # bends: the times of the points nobody was seen at
 
 
 def _trail(g, legs, doors=()):
@@ -242,22 +261,29 @@ def _trail(g, legs, doors=()):
             if len(way) > 2:
                 out.append({"kind": "estimated", "from": a[0], "to": b[0], "points": way})
         out.append(new)
+    for a, b in zip(out, out[1:]):  # a way estimated goes from where the line before it ends to where the next begins
+        if a["kind"] != b["kind"]:
+            i, seen, way = (-1, a, b) if a["kind"] == "seen" else (0, b, a)
+            j, end = (0, seen["points"][-1][1:]) if i else (-1, seen["points"][0][1:])
+            rest = way["points"][1:] if i else way["points"][:-1]
+            near = _walked(g, end, rest[j]) if i else _walked(g, rest[j], end)
+            way["points"] = near + rest[1:] if i else rest[:-1] + near
     if not out or out[0]["kind"] != "seen" or out[-1]["kind"] != "seen":
         return out
     at = {p["id"]: (p["x"], p["y"]) for p in g.passages}
 
     def stretch(direction, place):  # between the door and the first or last place, when they are believed to have gone through it
         t, x, y = place
-        door = next((d for d in doors if d["direction"] == direction and d["time"] == t and d.get("towards") and d["door"] in at), None)
+        door = next((d for d in doors if d["direction"] == direction and abs(d["time"] - t) < .01 and d.get("towards") and d["door"] in at), None)
         if not door:
             return []
         way = _walked(g, at[door["door"]], (x, y)) if direction == "out" else _walked(g, (x, y), at[door["door"]])
         took = sum(math.dist(a, b) for a, b in zip(way, way[1:])) / g.set["walk_speed_m_s"]
         return [{"kind": "estimated", "from": round(t - took if direction == "out" else t, 2), "to": round(t if direction == "out" else t + took, 2), "points": way}]
-    return stretch("out", legs[0]["points"][0]) + out + stretch("in", legs[-1]["points"][-1])
+    return stretch("out", out[0]["points"][0]) + out + stretch("in", out[-1]["points"][-1])
 
 
-def _past_cars(g, points, parked):
+def _past_cars(g, points, parked, bends=()):
     """A way ([[x, y]], or [[time, x, y]]) that goes around the cars parked meanwhile. A place a little in the side of a
     car (`car_side_m`) is beside it: a car and a person are each some decimetres off. Deeper, they sit in it, and the way
     leads there. No way around that is not much longer: it is left as it was."""
@@ -285,8 +311,9 @@ def _past_cars(g, points, parked):
             if 0 < deep <= g.set["car_side_m"] and g.standable(g.at(*q)):
                 return [*p[:-2], *(round(v, 2) for v in q)]
         return p
-    if len(points[0]) == 2:  # a way estimated: its corners are guesses, they are not kept on a car
-        points = [p for i, p in enumerate(points) if i in (0, len(points) - 1) or not any(g.at(*p) in w for w in wide)]
+    # The corners of a way estimated, and the bends drawn between two places seen, are guesses: they are not kept on a car.
+    guess = lambda i, p: 0 < i < len(points) - 1 and (len(p) == 2 or p[0] in bends)
+    points = [p for i, p in enumerate(points) if not guess(i, p) or not any(g.at(*p[-2:]) in w for w in wide)]
     points = [beside(p) for p in points]
     out = [points[0]]
     for a, b in zip(points, points[1:]):
@@ -309,7 +336,7 @@ def _drawn(g, legs, doors=(), parked=()):
     """`_trail`, around the cars that were parked there at that time."""
     during = lambda t0, t1: [r for r in parked if r["start"] <= t1 and (r["end"] is None or r["end"] >= t0)]
     span = lambda l: (l["points"][0][0], l["points"][-1][0]) if l["kind"] == "seen" else (l["from"], l["to"])
-    return [{**l, "points": _past_cars(g, l["points"], during(*span(l)))} for l in _trail(g, legs, doors)]
+    return [{**{k: v for k, v in l.items() if k != "bends"}, "points": _past_cars(g, l["points"], during(*span(l)), l.get("bends", ()))} for l in _trail(g, legs, doors)]
 
 
 def cycle(g, events, now, out, written, skip=(), known=None, cars=None, look=None, unsteady=()):

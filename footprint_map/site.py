@@ -73,6 +73,8 @@ SETTINGS = {
     "car_even_seconds": 3,      # and its pace is evened over this long
     "car_light": 60,            # its colour is read from an image at least this light (mean, out of 255)
     "sighting_noise_m": 0.5,    # how far a single sighting can be from the truth
+    "drawn_noise_m": 0.1,       # live map: and from the others of the same camera, whose error is about the same from one to the next: how much the line drawn is steadied
+    "drawn_step_m": 0.4,        # and one point this often along its bends
     "pace_change_m_s2": 1.0,    # how fast a walker changes pace or direction: the place and the pace of a person are told together
     "drift_m_s": 1.6,           # how fast the circle of uncertainty grows once a person is no longer placed: as fast as people leave an image,
     "doubt_reach_m": 7.0,       # up to this far: where they are seen again is seldom farther from where they were lost;
