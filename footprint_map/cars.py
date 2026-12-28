@@ -290,7 +290,7 @@ def _follow(g, car, cam, boxes, size):
                 for a in axes:
                     q = fit(cam, box, [a], size, 1 if len(axes) < 3 else .6)  # on real boxes square corners place a car worse, but tell the two sides of an area apart far more often
                     car["turns"][str(a)] = car["turns"].get(str(a), 0) + 1 / (1 + q[0]) ** 2
-                car["axis_deg"] = float(max(car["turns"], key=car["turns"].get))
+                car["axis_deg"] = float(max(axes, key=lambda a: car["turns"][str(a)]))  # not one read before it came here
                 q = fit(cam, still, [car["axis_deg"]], size)
                 if q[0] + s["car_clearer_px"] < car["off"] and math.dist(q[1:3], car["home"]) <= s["car_length_m"]:
                     car["off"], car["home"] = q[0], list(q[1:3])  # its first box was perhaps a part of it

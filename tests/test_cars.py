@@ -118,6 +118,15 @@ class FollowTest(unittest.TestCase):
         self.assertEqual((car["moving"], car["axis_deg"], car["guessed"]), (False, 0, True))
         self.assertLess(math.dist((car["x"], car["y"]), (20.5, 6)), .3)
 
+    def test_on_a_parking_area_a_car_stands_along_a_side_of_it(self):
+        """Its first boxes, clear, were read beside the area, where any heading goes."""
+        state, o = [], seen("p", [(t, 18.5, 4, 60) for t in range(3)] + [(t, 19.2, 6, 0) for t in range(3, 14)])
+        for b in o["boxes"][3:]:
+            b[3] += 25 / 720  # none as clear as the first ones
+        for now in range(14):
+            (car,) = self.look(state, [{**o, "boxes": o["boxes"][:now + 1]}], now)
+        self.assertEqual(car["axis_deg"], 0)
+
     def test_two_cars_seen_together_are_never_one(self):
         """The first has not stood long when the second is told of; both go on being seen."""
         state = []
