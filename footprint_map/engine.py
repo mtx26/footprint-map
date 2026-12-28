@@ -41,10 +41,17 @@ def tracks(events, g, skip=(), parked=()):
         edge = cam.H - g.set["feet_edge_px"]
         rough = {}  # the places guessed (feet under the image, or never seen): their time, and the middle of the line of sight they are on
         away = []  # when and where they were seen in a space marked away (the street beyond a gate)
+        guessed = []  # those behind a thing of the plan that shows their head, placed by it: written as `rows`
         rows = []  # each sighting on ground the camera sees: its time, the place, the cell, whether the feet were seen
         for (u, v), t in sorted(path, key=lambda s: s[1]):
             p = cam.place(u * cam.W, v * cam.H, g.set["correction_max_m"], g.set["correction_spread"])  # the feet: bottom centre of the box, 0 to 1 in the image
             if p is None:
+                continue
+            q = _behind(g, cam, c, boxes, t, p)
+            k = g.free(q[0], q[1], g.set["snap_reach_m"], seen_by=c["id"]) if q else None
+            if k is not None and g.zone.get(k) not in g.indoors | g.away:
+                guessed.append((t, p, k, True))
+                rough[t] = tuple(round(q, 2) for q in g.xy(k))
                 continue
             if p[2] > c["range_m"]:  # too far to be placed, yet beyond the grounds is beyond the grounds
                 if g.zone.get(g.at(p[0], p[1])) in g.tells.get(c["id"], ()):
@@ -70,9 +77,10 @@ def tracks(events, g, skip=(), parked=()):
         # A person whose feet were never seen is still there: a rough place is better than none.
         # Seen in a space marked away (the street beyond a gate): they left, and nobody is followed there.
         away += [(r[0], g.zone[r[2]]) for r in rows if g.zone.get(r[2]) in g.tells.get(c["id"], ())]  # a camera that sees a gate to it can tell
-        rows = [r for r in rows if g.zone.get(r[2]) not in g.away]
+        rows = [r for r in rows if g.zone.get(r[2]) not in g.away] + guessed
+        kept |= {r[0] for r in guessed}  # their feet are not seen: they tell no leap
         sure = [r for r in rows if r[3] and r[0] in kept]
-        if not sure:
+        if len(sure) == len(guessed):  # the feet were seen nowhere
             sure, rough = rows, {**{r[0]: tuple(round(q, 2) for q in g.xy(r[2])) for r in rows}, **rough}
         pts = [[t, *(round(v, 2) for v in g.xy(k))] for t, _, k, _ in sure]
         if pts:
@@ -98,6 +106,24 @@ def _by_head(cam, boxes, t, lowest, s):
     if p is None or p[2] < 0:  # a camera no higher than a head cannot tell
         return None
     return p if p[2] < lowest[2] else lowest
+
+
+def _behind(g, cam, c, boxes, t, feet):
+    """The place (x, y, distance) by the head of someone behind a thing of the plan lower than they are, a fence: the bottom of
+    their box is on it, and the ground seen there far behind them. None when the plan hides no feet there, or no box tells."""
+    if not g.hides(c, feet[0], feet[1]) or g.hides(c, feet[0], feet[1], g.set["person_height_m"]):
+        return None
+    q = _by_head(cam, boxes, t, feet, g.set)
+    if not q:
+        return None
+    # Nobody in front of a thing has their feet hidden by it: from the head on, the first place where they are.
+    far = min(1, q[2] / feet[2])
+    while far < 1:
+        at = [getattr(cam, k) + (v - getattr(cam, k)) * far for k, v in zip("xy", feet)]
+        if g.hides(c, *at):
+            return (*at, far * feet[2])
+        far += g.step / feet[2]
+    return feet
 
 
 def _by_car(g, cam, c, boxes, t, feet, parked):
