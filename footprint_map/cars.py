@@ -286,8 +286,9 @@ def _follow(g, car, cam, boxes, size):
             car["x"], car["y"] = (round(v, 2) for v in here)
         else:
             if car["guessed"]:  # nobody saw it come: each image says how it could stand, the clearer the more it counts
-                for a in _axes(g, *p[1:3]):
-                    q = fit(cam, box, [a], size, 1)  # on real boxes square corners place a car worse, but tell its long side from its short one far more often
+                axes = _axes(g, *p[1:3])
+                for a in axes:
+                    q = fit(cam, box, [a], size, 1 if len(axes) < 3 else .6)  # on real boxes square corners place a car worse, but tell the two sides of an area apart far more often
                     car["turns"][str(a)] = car["turns"].get(str(a), 0) + 1 / (1 + q[0]) ** 2
                 car["axis_deg"] = float(max(car["turns"], key=car["turns"].get))
                 q = fit(cam, still, [car["axis_deg"]], size)
