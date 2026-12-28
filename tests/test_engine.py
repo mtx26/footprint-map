@@ -70,6 +70,11 @@ class EngineTest(unittest.TestCase):
         for p in track["points"]:
             self.assertLess(math.dist(p[1:], (x, y)), .8)
             self.assertIn(p[0], track["rough"])  # guessed: it does not choose a door by itself
+        # Their feet seen nowhere: a place whose head no box tells is kept, as it is without the fence.
+        v = cam.project(14.2, 5.4)
+        self.assertTrue(g.hides(s["cameras"][0], 14.2, 5.4))
+        later = {**e, "data": {**e["data"], "path_data": e["data"]["path_data"] + [[[v[0] / cam.W, v[1] / cam.H], 6]]}}
+        self.assertEqual([p[0] for p in engine.tracks([later], g)[0]["points"]], [0, .4, 6])
         # Seen as far as the street by their head too: they are in the street, and nobody is followed there.
         far = cam.ground(u, bottom)
         e["data"]["boxes"] = [[[u / cam.W - .02, cam.project(*far[:2], g.set["person_height_m"])[1] / cam.H, .04, .1], 0]]

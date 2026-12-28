@@ -80,7 +80,7 @@ def tracks(events, g, skip=(), parked=()):
         rows = [r for r in rows if g.zone.get(r[2]) not in g.away] + guessed
         kept |= {r[0] for r in guessed}  # their feet are not seen: they tell no leap
         sure = [r for r in rows if r[3] and r[0] in kept]
-        if not sure:
+        if len(sure) == len(guessed):  # the feet were seen nowhere
             sure, rough = rows, {**{r[0]: tuple(round(q, 2) for q in g.xy(r[2])) for r in rows}, **rough}
         pts = [[t, *(round(v, 2) for v in g.xy(k))] for t, _, k, _ in sure]
         if pts:
