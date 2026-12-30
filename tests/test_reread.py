@@ -55,10 +55,12 @@ class RereadTest(unittest.TestCase):
 
     def test_a_second_opinion_is_asked_only_where_the_first_is_not_sure(self):
         score = lambda k: .9 if k in (30, 33) else .4 if k == 31 else 0
-        asked = []
-        got = reread.look([(k * .4, k) for k in range(60)], lambda k: [(score(k), "one")] if score(k) else [], S, [(0, 24)], lambda k, around: asked.append(k) or [(.9, "two")])
+        here, there, asked = box(.5), box(1.5), []
+        ask = lambda first, second: reread.look([(k * .4, k) for k in range(60)], first, S, [(0, 24)], second)
+        got = ask(lambda k: [(score(k), here)] if score(k) else [], lambda k, around: asked.append(k) or [(.9, there)])
         self.assertEqual(asked, [25, 26, 27, 28, 29, 31, 32, 34, 35, 36, 37, 38])
-        self.assertEqual([who for _, ((_, who),) in got[30:34]], ["one", "two", "two", "one"])
+        self.assertEqual([[b for _, b in found] for _, found in got[30:34]], [[here], [there, here], [there], [here]])
+        self.assertEqual(reread.follow(ask(lambda k: [(.6, here)], lambda k, around: [(.95, here)]), S), [])  # a statue
 
     def test_two_people_far_apart_are_two(self):
         self.assertEqual(len(reread.follow(images(walk(.2, .6, range(30)), walk(1.2, 1.6, range(30))), S)), 2)
