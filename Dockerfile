@@ -30,7 +30,7 @@ RUN ["python", "-c", "import io; from PIL import Image; from footprint_map.look 
 FROM python:3.13-slim-bookworm@sha256:a5a7017efc5969e00ae2b91c8eb0631049a569652aa4ffc4501769049ae45c72 AS models
 RUN pip install --no-cache-dir onnx==1.24.0 onnxruntime==1.27.0 numpy==2.5.5 && mkdir /model
 ADD --checksum=sha256:b9e2e76610053aeeac3b2f1f685d8f9a1182a93a338f624b6c8cb7fb390cb532 https://huggingface.co/onnx-community/dfine_s_obj2coco-ONNX/resolve/f69c4ca98cba7ca58aa15b3d4600867808fecf1b/onnx/model.onnx /small.onnx
-ADD --checksum=sha256:486ee1cba40b25f3ea8d6783f664eca88b7c12d01078984834d36834d9b2c802 https://huggingface.co/onnx-community/dfine_x_obj2coco-ONNX/resolve/4d3a85a6c29f55a5346fabaf9728f5f3751f947a/onnx/model.onnx /large.onnx
+ADD --checksum=sha256:76e521ed66874590456f9eeb89c2adf33f0599778cd33b1b614f3090f95845b9 https://huggingface.co/onnx-community/dfine_l_obj2coco_e25-ONNX/resolve/60e6123fe13da26a6e1dafc9d608ddeb5c393dcc/onnx/model.onnx /large.onnx
 COPY tools/prepare_model.py /
 RUN python /prepare_model.py /small.onnx /model/people.onnx && python /prepare_model.py /large.onnx /model/people-large.onnx && chmod -R a+rX /model
 

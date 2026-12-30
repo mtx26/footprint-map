@@ -5,6 +5,7 @@ cars are told by the same engine. The journal goes in a folder of its own: that 
 Not the standard library alone: it needs `onnxruntime` (or `onnxruntime-webgpu`, for a graphics chip), `numpy` and `av`, and a model of the D-FINE family (Apache 2.0) that
 gives `logits` and `pred_boxes`; and `Pillow` with a model that turns the image of a person into a vector, when how they
 look is compared (`--look`). Images are read in memory from Frigate, one after the other; none is written, nor any vector."""
+import concurrent.futures
 import http.client
 import io
 import json
@@ -72,7 +73,7 @@ def look(frames, find, s, there=(), second=None):
     """Who is in the images of a camera, [(time, [(score, box)])]: now and then first, then each image around whoever may be
     there, as long as someone new is found. frames: [(time, image)]; find: who is in one; there: when Frigate saw someone
     there, [(start, end)], read whole: who passes in two seconds can be missed between two looks. second: who is asked again,
-    slower and better than `find`, where someone is near and nobody is told for sure."""
+    slower and better than `find`, where someone is near and nobody was told clearly."""
     seen, times = {}, [t for t, _ in frames]
     todo, last = {k for k, t in enumerate(times) if any(a - s["reread_around_seconds"] <= t <= b + s["reread_around_seconds"] for a, b in there)}, -math.inf
     for k, t in enumerate(times):
@@ -88,7 +89,7 @@ def look(frames, find, s, there=(), second=None):
     near = [(times[k], box) for k, found in seen.items() for score, box in found if score >= s["reread_glance_score"]]
     for k in sorted(seen) if second else ():
         around = [box for t, box in near if abs(times[k] - t) <= s["reread_around_seconds"] + .01]
-        if around and best[k] < s["reread_second_score"]:
+        if around and best[k] < s["reread_glance_score"]:
             # Added to the first, never enough by itself to take a thing that does not move for a person (`follow`): a statue looks like one.
             more = [(min(score, s["reread_still_score"] - .01), box, False) for score, box in second(frames[k][1], around)]
             seen[k] = once(more + [(score, box, False) for score, box in seen[k]])
@@ -311,30 +312,39 @@ def named(found, events, s):
 
 def passage(g, frigate, heard, a, b, people, second=None, wear=None):
     """The people of all the cameras between two times: what Frigate would have listed, and how each looks {id: vector}."""
-    s, found, looked = g.set, [], {}
-    for camera in dict.fromkeys(c.get("frigate", c["id"]) for c in g.site["cameras"] if fitted(c)):
-        for who in filter(None, (people, second)):
-            who.start()
-        images, looks, frames, last, wide = [], {}, [], -math.inf, 1
-        there = [(e["start_time"], e["end_time"]) for e in heard if e["camera"] == camera]
+    s, found, looked, read = g.set, [], {}, []
+    with concurrent.futures.ThreadPoolExecutor(1) as aside:  # how they look is worked out on the processor meanwhile
+        asked = None
+        for camera in dict.fromkeys(c.get("frigate", c["id"]) for c in g.site["cameras"] if fitted(c)):
+            for who in filter(None, (people, second)):
+                who.start()
+            images, looks, frames, last, wide = [], [], [], -math.inf, 1
+            there = [(e["start_time"], e["end_time"]) for e in heard if e["camera"] == camera]
 
-        def read():
-            seen = look(frames, people, s, there, second)
-            images.extend(seen)
-            if wear:
-                looks.update(worn(frames, seen, wear, s))
-        for t, frame in recorded(frigate, camera, a, b):
-            if t - last >= s["reread_every_seconds"] - .01:
-                last, wide = t, frame.width / frame.height
-                if frames and t - frames[0][0] >= s["reread_block_seconds"]:  # not all kept in memory at once
-                    read()
-                    frames.clear()
-                frames.append((t, people.small(frame)))
-        read()
-        ways = follow(images, s, looks)
-        told = as_events(camera, ways, wide)
-        found += told
-        looked.update((e["id"], mean(v for _, v in _seen(w, looks))) for e, w in zip(told, ways))
+            def block():
+                nonlocal asked
+                seen = look(frames, people, s, there, second)
+                images.extend(seen)
+                if wear:
+                    if asked:
+                        asked.result()  # one block waits at most: they hold images in memory
+                    asked = aside.submit(worn, list(frames), seen, wear, s)
+                    looks.append(asked)
+                frames.clear()
+            for t, frame in recorded(frigate, camera, a, b):
+                if t - last >= s["reread_every_seconds"] - .01:
+                    last, wide = t, frame.width / frame.height
+                    if frames and t - frames[0][0] >= s["reread_block_seconds"]:  # not all kept in memory at once
+                        block()
+                    frames.append((t, people.small(frame)))
+            block()
+            read.append((camera, images, looks, wide))
+        for camera, images, asked, wide in read:
+            looks = {k: v for part in asked for k, v in part.result().items()}
+            ways = follow(images, s, looks)
+            told = as_events(camera, ways, wide)
+            found += told
+            looked.update((e["id"], mean(v for _, v in _seen(w, looks))) for e, w in zip(told, ways))
     return found, looked
 
 
