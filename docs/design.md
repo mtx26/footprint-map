@@ -335,6 +335,26 @@ frigate: frigate  # the client_id of the mqtt settings of Frigate, for the recor
 
 On ten real days rehearsed on one site: 0.5 m (median) while seen, 1.8 m while unseen, a dot stays 10 s after the last sighting.
 
+## Reading the recordings again
+
+`python -m footprint_map reread SITE.json FRIGATE_URL WATCH_FOLDER FOLDER --model=FILE` follows people better than live, afterwards. It is on trial: it runs once, when asked, and writes a journal in a folder of its own; that of `watch` is only read. The live map does not change.
+
+```mermaid
+flowchart LR
+  F[Frigate found someone] --> P[Periods, `reread_margin_seconds` around]
+  P --> R[Recordings of every camera]
+  R --> D[Whole image, D-FINE]
+  D --> W[Ways, knowing what comes next]
+  W --> E[Same engine: links, doors, cars]
+  E --> J[Its own journal]
+```
+
+- **Frigate starts it, all the cameras are read.** Around each person it found, an image every `reread_every_seconds` of each camera, so someone it saw on one camera and missed on another is found. Where it found nobody on any camera, nothing is read: starting on motion alone would read hours of video a day.
+- **The whole image** is looked at, in squares as high as it is, with no wait for motion. A square where nothing changed since it was looked at (`reread_still_light`, `reread_still_share`) keeps what was found in it.
+- **A way** starts with a sure sighting (`reread_sure`) and goes on with faint ones (`reread_maybe`). Its pieces are joined over `reread_join_seconds`. What never moves and is never sure (`reread_still_score`) is a thing.
+- **The rest is the same.** The ways have the shape of Frigate's list, so links, doors and cars are told by the same engine. Names come from Frigate, given to who was where it read them.
+- **It needs** `openvino`, `numpy` and `av`, and a D-FINE model (Apache 2.0) in ONNX, such as `onnx-community/dfine_s_obj2coco-ONNX`. No published image holds them yet. Images stay in memory; `events.json` holds places and times.
+
 ## Milestones
 
 | # | Milestone | Done when | Production |
