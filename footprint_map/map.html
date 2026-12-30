@@ -8,9 +8,9 @@
 <style>
 /* --bg to --accent are those of the dashboard when the card of Home Assistant shows the page. */
 :root { --bg: #f2f3f3; --card: #fff; --ink: #1b1f1c; --mute: #5d665f; --line: #d9dddb; --accent: #00749c;
-  --paper: #eceeee; --building: #c3c9ce; --building-edge: #7c858b; --wood: #cdb48f; --mesh: #b9c3c8; --leaves: #8fbf8c; --grass: #cfe3c4; --gravel: #ddd6c6; --paving: #d3d6d9; --water: #93c5e4; --earth: #b59a7c; --street: #dfe2e3; --asphalt: #b9bdc0; --concrete: #dbdad4; --setts: #d0c1b7; --stone: #c4c5bc; --logs: #b98f62; --gravel_dark: #a3a6a8; --steps: #c9c8bf; --crops: #b0967a; --metal: #aeb8c0; --slate: #858d98; --shingle: #a39c92; --glass: #bfdcdc; --sheet: #f3efe4; --tarp: #e9ecee; --panel: #33465f; --opening: #3a444a; --halo: #fff; --lit: #fff; --deep: #24302a; --shade: .2; --bloom: #e08aa4; --bloom2: #f0c24e; --bloom3: #a98ad0; color-scheme: light }
+  --paper: #eceeee; --building: #c3c9ce; --building-edge: #7c858b; --wood: #cdb48f; --mesh: #b9c3c8; --leaves: #8fbf8c; --grass: #cfe3c4; --gravel: #ddd6c6; --paving: #d3d6d9; --water: #93c5e4; --earth: #b59a7c; --street: #dfe2e3; --asphalt: #b9bdc0; --concrete: #dbdad4; --setts: #d0c1b7; --stone: #c4c5bc; --logs: #b98f62; --gravel_dark: #a3a6a8; --steps: #c9c8bf; --crops: #b0967a; --metal: #aeb8c0; --slate: #858d98; --shingle: #a39c92; --glass: #bfdcdc; --sheet: #f3efe4; --tarp: #e9ecee; --panel: #33465f; --opening: #3a444a; --halo: #fff; --lit: #fff; --deep: #24302a; --shade: .2; --bloom: #e08aa4; --bloom2: #f0c24e; --bloom3: #a98ad0; --seen: 1; color-scheme: light }
 :root[data-theme=dark] { --bg: #111; --card: #1c1c1c; --ink: #e6e8e7; --mute: #a0a5a2; --line: #333736; --accent: #4cc3e8;
-  --paper: #191b1c; --building: #737b82; --building-edge: #aab2b8; --wood: #66553f; --mesh: #59656a; --leaves: #3f6b49; --grass: #2c4434; --gravel: #57534a; --paving: #474c51; --water: #2f6585; --earth: #5a4838; --street: #242729; --asphalt: #34383b; --concrete: #504f4b; --setts: #574a44; --stone: #565952; --logs: #5b432b; --gravel_dark: #3f4245; --steps: #6d6f67; --crops: #493a2c; --metal: #5c666e; --slate: #555d69; --shingle: #6b655e; --glass: #6f9294; --sheet: #b9b3a3; --tarp: #aab1b5; --panel: #17243a; --opening: #e4e8ea; --halo: #111; --lit: #fff; --deep: #050807; --shade: .42; --bloom: #a8586e; --bloom2: #ab8737; --bloom3: #7a62a0; color-scheme: dark }
+  --paper: #191b1c; --building: #737b82; --building-edge: #aab2b8; --wood: #66553f; --mesh: #59656a; --leaves: #3f6b49; --grass: #2c4434; --gravel: #57534a; --paving: #474c51; --water: #2f6585; --earth: #5a4838; --street: #242729; --asphalt: #34383b; --concrete: #504f4b; --setts: #574a44; --stone: #565952; --logs: #5b432b; --gravel_dark: #3f4245; --steps: #6d6f67; --crops: #493a2c; --metal: #5c666e; --slate: #555d69; --shingle: #6b655e; --glass: #6f9294; --sheet: #b9b3a3; --tarp: #aab1b5; --panel: #17243a; --opening: #e4e8ea; --halo: #111; --lit: #fff; --deep: #050807; --shade: .42; --bloom: #a8586e; --bloom2: #ab8737; --bloom3: #7a62a0; --seen: .7; color-scheme: dark }
 * { box-sizing: border-box }
 html, body { height: 100%; margin: 0 }
 body { font: 15px/1.35 Roboto, system-ui, sans-serif; color: var(--ink); background: var(--card); display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); overflow: hidden }
@@ -90,6 +90,7 @@ body.history #history { display: block }
 .f-bloom { fill: var(--bloom) } .f-bloom2 { fill: var(--bloom2) } .f-bloom3 { fill: var(--bloom3) } .f-fruit { fill: #c23b3f }
 .lit { fill: var(--lit); stroke: none } .deep { fill: var(--deep); stroke: none } .l-lit { fill: none; stroke: var(--lit) } .l-deep { fill: none; stroke: var(--deep) }
 #ground .texture { stroke: none } :root[data-theme=dark] #ground pattern { --lit: #98a19d } #ground .over { opacity: .72 } #ground .crown { opacity: .62; pointer-events: none } #ground.far .fine { display: none } #ground.far .joint { stroke-width: .09 }
+#ground .named { fill: #0000; stroke: none } .seen { opacity: var(--seen) } /* on a dark paper: it does not dazzle at night */
 #ground .door { stroke: var(--opening) } #ground .doorway { stroke: var(--halo) }
 #ground .camera { fill: var(--ink); stroke: var(--halo) } #ground .eye { fill: var(--ink); fill-opacity: .16; stroke: none }
 .car { transition: opacity .6s } .car .body { stroke: #0009 } .car .nosed .same, .car g:not(.nosed) > .nose { display: none }
@@ -101,7 +102,7 @@ body.history #history { display: block }
 </head>
 <body>
 <main id="stage">
-  <div id="plan" role="img" tabindex="0"><svg id="base"><image class="far"/></svg><svg id="sharp"><image class="far"/><image class="near"/><g id="ground"></g></svg><svg><g id="now-on-it"><g id="cars"></g><g id="trails"></g><g id="dots"></g></g><g id="again"></g></svg></div>
+  <div id="plan" role="img" tabindex="0"><svg id="base"><image class="seen" preserveAspectRatio="none"/><image class="far"/></svg><svg id="sharp"><image class="seen" preserveAspectRatio="none"/><image class="far"/><image class="near"/><g id="ground"></g></svg><svg><g id="now-on-it"><g id="cars"></g><g id="trails"></g><g id="dots"></g></g><g id="again"></g></svg></div>
   <div id="state" class="pill" role="status"></div>
   <button id="live" class="pill" hidden></button>
   <div id="tools">
@@ -133,7 +134,7 @@ const PLAY = "M8 5l11 7-11 7z", PAUSE = "M8 5v14M16 5v14", CAR = COLOURS[1];
 const pts = P => P.map(p => p.map(v => +v.toFixed(2)).join(",")).join(" "), clock = (s, seconds) => new Date(s * 1000).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) });
 const during = s => { s = Math.max(1, Math.round(s)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` + (s < 600 && s % 60 ? ` ${s % 60} s` : "") : `${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}` };
 const someone = p => p.name || t("Someone", "Quelqu'un"), initial = p => p.name ? [...p.name][0].toUpperCase() : "?";
-let plan, shapes, people = {}, colour = {}, next = 0, doors = {};
+let plan, photo, shapes, people = {}, colour = {}, next = 0, doors = {};
 
 document.documentElement.lang = LANG;
 document.title = t("Live map", "Carte en direct");
@@ -162,16 +163,20 @@ async function start() {
   try { plan = await (await fetch("api/plan")).json() }
   catch { state(t("The map does not answer", "La carte ne répond pas"), true); return setTimeout(start, 5000) }
   const ground = $("ground");
+  if (plan.picture) try { // what cannot be read is as if it were not there: the shapes are drawn
+    photo = Object.assign(new Image(), { src: plan.picture }); await photo.decode();
+    for (const e of document.querySelectorAll("#plan image.seen")) e.setAttribute("href", plan.picture);
+  } catch { photo = null }
   $("plan").setAttribute("aria-label", t("Plan of the site with the people and the cars on it", "Plan du site avec les personnes et les voitures dessus"));
   pace();
   shapes = [...plan.elements].sort((a, b) => RANK[a.does] - RANK[b.does]);
-  patterns(el("defs", {}, ground));
+  if (!photo) patterns(el("defs", {}, ground));
   for (const e of shapes) {
-    const shape = el("g", {}, ground); dress(e, shape);
+    const shape = el("g", {}, ground); if (photo) el(e.does === "line" ? "polyline" : "polygon", { class: "named", points: pts(e.points) }, shape); else dress(e, shape); // the picture shows them: only their names are left
     el("title", {}, shape).textContent = e.name + (e.home ? t(": a home, who goes in is no longer followed", " : habitation, qui y entre n'est plus suivi") : "");
   }
   // Over the rest, seen through: the foliage of the trees whose trunk alone is on the ground.
-  for (const e of shapes) if (e.crown) dress({ ...e, ...e.crown, crown: null }, el("g", { class: "crown" }, ground));
+  if (!photo) for (const e of shapes) if (e.crown) dress({ ...e, ...e.crown, crown: null }, el("g", { class: "crown" }, ground));
   Object.assign(doors, plan.parked); // lost among what is parked, they left with it
   for (const o of plan.openings) { doors[o.id] = o.name; const [a, b] = span(o); for (const [c, w] of [["doorway", .32], ["door", .2]]) el("line", { class: c, x1: a[0], y1: a[1], x2: b[0], y2: b[1], "stroke-width": w }, ground).append(Object.assign(el("title"), { textContent: o.name })) }
   for (const c of plan.cameras) { // a small camera, turned to what it sees
@@ -194,7 +199,7 @@ function picture() {
   for (const kind of ["far", "near"]) {
     const root = el("svg", { xmlns: NS, "data-theme": document.documentElement.dataset.theme, style: document.documentElement.style.cssText, width: 3 * w, height: 3 * h, viewBox: [-w, -h, 3 * w, 3 * h].join(" ") }); // what is drawn past the edges too
     el("style", {}, root).textContent = document.querySelector("style").textContent;
-    root.append($("ground").cloneNode(true)); root.lastChild.setAttribute("class", kind);
+    root.append($("ground").cloneNode(true)); for (const e of root.querySelectorAll(".named")) e.remove(); root.lastChild.setAttribute("class", kind);
     const href = "data:image/svg+xml," + encodeURIComponent(new XMLSerializer().serializeToString(root));
     for (const e of document.querySelectorAll(`#plan image.${kind}`)) e.setAttribute("href", href);
   }
@@ -431,7 +436,7 @@ const slide = (id, of) => { const k = of.w / view.w; $(id).style.transform = `tr
 function point(id, v, w) { // makes a layer show w metres around a place
   const h = w * size[1] / size[0], fine = scale(v) * devicePixelRatio, [x, y] = [plan.width_m * fine, plan.height_m * fine]; // laid out at the size it is seen: Safari draws the textures no finer
   $(id).setAttribute("viewBox", [v.x - w / 2, v.y - h / 2, w, h].map(n => n.toFixed(3)).join(" "));
-  for (const e of $(id).querySelectorAll(":scope > image")) for (const [k, n] of Object.entries({ x: -x, y: -y, width: 3 * x, height: 3 * y, transform: `scale(${1 / fine})` })) e.setAttribute(k, n);
+  for (const e of $(id).querySelectorAll(":scope > image")) for (const [k, n] of Object.entries({ ...(e.classList.contains("seen") ? { x: 0, y: 0, width: x, height: y } : { x: -x, y: -y, width: 3 * x, height: 3 * y }), transform: `scale(${1 / fine})` })) e.setAttribute(k, n);
 }
 function settle() { const mine = rest = setTimeout(() => down.size ? settle() : requestAnimationFrame(() => mine === rest && ground(true)), 200) } // after the next image: on a slow phone, a timer alone would fire in the middle of a gesture
 function ground(now = still && !down.size) {
@@ -760,7 +765,7 @@ function paint(s) {
   const [x1, y1, x2, y2] = round(s.of.flatMap(track)), car = s.of.some(v => v.car), w = (car ? 1.8 : 1.35) * Math.max(x2 - x1, y2 - y1, .6 * plan.closest_m), k = n / w, X = p => [(p[0] - (x1 + x2) / 2) * k + n / 2, (p[1] - (y1 + y2) / 2) * k + n * (car ? .38 : .45)];
   const draw = (Q, close) => { g.beginPath(); Q.forEach((p, i) => g[i ? "lineTo" : "moveTo"](...X(p))); if (close) g.closePath() };
   g.fillStyle = ink("paper"); g.fillRect(0, 0, n, n); g.lineJoin = g.lineCap = "round";
-  for (const e of shapes) {
+  if (photo) { g.globalAlpha = +ink("seen"); g.drawImage(photo, ...X([0, 0]), plan.width_m * k, plan.height_m * k) } else for (const e of shapes) {
     draw(e.points, e.does !== "line"); g.fillStyle = g.strokeStyle = ink(e.beyond ? "street" : e.roof?.cover ? e.roof.cover : e.look); g.globalAlpha = e.does === "covered" || e.does === "movable" || e.look === "steps" ? .5 : 1;
     if (e.does === "line") { g.lineWidth = Math.max(1, .2 * k); g.stroke() } else g.fill();
     if (e.does === "enclosed") { g.strokeStyle = ink(e.look === "building" ? "building-edge" : e.look); g.lineWidth = 1.5; g.stroke() }

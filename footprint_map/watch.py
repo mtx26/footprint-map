@@ -18,6 +18,7 @@ import contextlib
 import ipaddress
 import json
 import math
+import mimetypes
 import os
 import socket
 import ssl
@@ -558,10 +559,19 @@ def _asked_by_address(host, names):
         return False
 
 
-def server(g, out, host, port, names=()):
+def pictured(path):
+    """The picture of the site seen from right above, as the page takes it: written in the plan, for a page that may load nothing."""
+    kind = mimetypes.guess_type(path, strict=False)[0] or ""
+    if not kind.startswith("image/"):
+        raise ValueError(f"{path}: not the name of a picture (.webp, .png, .jpg)")
+    return f"data:{kind};base64,{base64.b64encode(Path(path).read_bytes()).decode()}"
+
+
+def server(g, out, host, port, names=(), picture=None):
     """The live map: the page, the plan, and what `cycle` wrote. It answers GET only and changes nothing.
-    names: the names it can be asked by, besides an address (a reverse proxy in front of it)."""
-    drawn = json.dumps(plan(g), ensure_ascii=False).encode()
+    names: the names it can be asked by, besides an address (a reverse proxy in front of it).
+    picture: the file shown instead of the shapes of the plan."""
+    drawn = json.dumps({**plan(g), **({"picture": pictured(picture)} if picture else {})}, ensure_ascii=False).encode()
 
     class Map(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -723,11 +733,11 @@ def tint(g, frigate, state, now):
             carlib.told(g, car, carlib.pixels(f.read()))
 
 
-def run(g, frigate, out, skip=(), listen=None, names=(), cars=False, look=None):
+def run(g, frigate, out, skip=(), listen=None, names=(), cars=False, look=None, picture=None):
     os.makedirs(out, exist_ok=True)
     feed, state = Feed(g.set["link_seconds"]) if cars else None, carlib.kept(out) if cars else []
     if listen:
-        s = server(g, out, *listen, names)
+        s = server(g, out, *listen, names, picture)
         threading.Thread(target=s.serve_forever, daemon=True).start()
         print(f"live map: http://{listen[0]}:{s.server_port}", flush=True)
     day = None

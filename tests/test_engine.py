@@ -32,6 +32,39 @@ def run(*events):
 
 
 class EngineTest(unittest.TestCase):
+    def test_someone_who_stands_still_is_there_as_long_as_frigate_sees_them(self):
+        """Frigate adds to the path of a person only when they move: its boxes tell the rest of the time."""
+        e = event("front", [(10, 13, 5), (11, 13.6, 5)])
+        box = lambda t: [[.4, .2, .1, .4], t]
+        e["data"]["boxes"] = [box(4), box(10), box(11), box(40)]
+        (v,) = run(e)["visits"]
+        self.assertEqual((v["start"], v["end"]), (4, 40))
+        seen = v["legs"][0]["points"]
+        self.assertEqual([p[0] for p in seen], [4, 10, 11, 40])
+        self.assertEqual((seen[0][1:], seen[-1][1:]), (seen[1][1:], seen[2][1:]))  # where they stood
+        self.assertEqual((v["legs"][0]["from"], v["legs"][0]["to"]), (4, 40))
+
+    def test_the_door_gone_in_by_is_told_at_the_end_of_the_stay(self):
+        walk = [(10, 14, 5), (11, 13, 4.6), (12, 12, 4.4)]
+        e = event("front", walk)
+        (short,) = engine.run(H, [e])["visits"]
+        e = copy.deepcopy(e)
+        e["data"]["boxes"] = [[[.4, .2, .1, .4], 30]]
+        (long,) = engine.run(H, [e])["visits"]
+        strip = lambda v: [{k: x for k, x in d.items() if k != "time"} for d in v["doors"]]
+        self.assertTrue(short["doors"])
+        self.assertEqual(strip(long), strip(short))
+        self.assertEqual([d["time"] for d in long["doors"] if d["direction"] == "in"], [30] * sum(d["direction"] == "in" for d in short["doors"]))
+
+    def test_a_stay_is_not_told_after_a_last_sighting_that_was_left_out(self):
+        """Last seen where nobody is followed: what Frigate saw of them since says nothing of the grounds."""
+        e = event("front", [(10, 13, 5), (11, 13.6, 5)])
+        e["data"]["path_data"].append([[.5, .001], 12])  # above the horizon: no place
+        e["data"]["path_data"][-1][1] = 30
+        e["data"]["boxes"] = [[[.4, .2, .1, .4], t] for t in (25, 40)]
+        (v,) = run(e)["visits"]
+        self.assertEqual(v["end"], 25)  # they stood there until they moved
+
     def test_feet_behind_a_thing_of_the_plan_or_under_the_image_are_not_used(self):
         s = copy.deepcopy(SITE)
         s["elements"].append({"id": "crate", "name": "Crate", "does": "closed", "look": "wood", "fix": {"see_through": True}, "shape": {"form": "rectangle", "x": 14.6, "y": 5.6, "length_m": 1.2, "width_m": .6, "angle_deg": 100}})

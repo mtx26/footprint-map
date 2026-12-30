@@ -85,9 +85,14 @@ def tracks(events, g, skip=(), parked=()):
         pts = [[t, *(round(v, 2) for v in g.xy(k))] for t, _, k, _ in sure]
         if pts:
             raw = {r[0]: r[1] for r in sure if r[0] not in rough}
+            # A path grows only when they move: the boxes tell how long they stood there, before the first place and after the last.
+            first, last = min(pts)[0], max(pts)[0]
+            before, after = max((t for _, t in path if t < first), default=-math.inf), min((t for _, t in path if t > last), default=math.inf)
+            when = [b[1] for b in boxes if before < b[1] < after]
             heads = {t: q for t, p in raw.items() if (q := _by_car(g, cam, c, boxes, t, p, [r for r in stood if r["start"] <= t and (r["end"] is None or t <= r["end"])]))}
             seen[key] = {"id": e["id"], "camera": c["id"], "name": name, "points": sorted(pts), "rough": {p[0]: rough[p[0]] for p in pts if p[0] in rough},
                          "heads": heads,  # where those whose feet a parked car hides are shown: links and doors are decided without it, as for `rough`
+                         "stay": (min([first, *when]), max([last, *when])),
                          "path": sorted((t, u, v * cam.H / cam.W) for (u, v), t in path),  # every sighting, in widths of the image
                          "left": next((z for t, z in sorted(away, reverse=True) if t > max(p[0] for p in pts)), None)}  # last seen out there: they left
             out.append({**seen[key], "also": []})
@@ -556,6 +561,7 @@ def visits(T, links, g, cut=(), doubt=((), ()), parked=None):
     out = []
     for i in sorted(first):
         t0 = T[i]["points"][0][0]
+        since = T[i].get("stay", (t0, t0))[0]
         v = {"id": T[i]["id"], "name": None, "start": t0, "tracks": [], "cameras": [], "legs": [], "doors": _door(g, T[i]["points"], "out", T[i]["rough"], eyes[T[i]["camera"]], i in doubt[1], parked)}
         walk, rough = [], {}  # the last pieces Frigate cut one walk into: together they tell where it was going
         while True:
@@ -592,8 +598,23 @@ def visits(T, links, g, cut=(), doubt=((), ()), parked=None):
             if gates:
                 gate = min(gates, key=lambda p: math.hypot(p["x"] - x, p["y"] - y))
                 v["doors"] = [d for d in v["doors"] if d["time"] != t1] + [{"door": gate["id"], "direction": "in", "time": t1, "place": gone, "indoors": False, "home": True, "towards": True}]
+        _stayed(v, since, T[i].get("stay", (t1, t1))[1])
         out.append(v)
     return out
+
+
+def _stayed(v, since, until):
+    """A visit from the first to the last time they were seen, standing still too. Links and doors are chosen before:
+    how long someone stood tells nothing of where they went."""
+    first, last = v["legs"][0], v["legs"][-1]
+    for d in v["doors"]:
+        d["time"] = since if d["direction"] == "out" and d["time"] == v["start"] else until if d["direction"] == "in" and d["time"] == v["end"] else d["time"]
+    if since < v["start"]:
+        first["points"].insert(0, [since, *first["points"][0][1:]])
+        v["start"] = first["from"] = since
+    if until > v["end"]:
+        last["points"].append([until, *last["points"][-1][1:]])
+        v["end"] = last["to"] = until
 
 
 def run(g, events, skip=(), parked=None, look=None):
