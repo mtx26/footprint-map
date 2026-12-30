@@ -620,7 +620,8 @@ def _stayed(v, since, until):
 def _drove_off(g, a, b, parked):
     """Whether who was lost (track `a`) left with a car: beside one that then left the site (`gone`), at most `link_seconds`
     later. Who is found after (`b`) comes from elsewhere; found before it was out, they had stood behind it."""
-    (t, x, y), found, size = a["points"][-1], b["points"][0][0], [g.set[k] for k in ("car_length_m", "car_width_m")]
+    (t, *at), found, size = a["points"][-1], b["points"][0][0], [g.set[k] for k in ("car_length_m", "car_width_m")]
+    x, y = a["heads"].get(t, at)  # behind that car their feet are hidden: their head says where they are
     return any(0 <= r["end"] - t <= g.set["link_seconds"] and found > r["gone"] and carlib.apart({**r, "home": None}, x, y, size) <= g.set["vehicle_reach_m"]
                for r in parked if r.get("gone"))
 

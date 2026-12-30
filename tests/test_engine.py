@@ -299,6 +299,10 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(visits({**car, "gone": 65}), 1)  # found before the car was out: they stood behind it
         self.assertEqual(visits(car), 1)  # it only moved on the site
         self.assertEqual(visits({**car, "x": 26, "gone": 50}), 1)  # another car
+        # Seen over the car, their feet are read metres behind it: their head tells that they are beside it.
+        lost, found = {"points": [[4, 20.5, 1]], "heads": {4: (20.5, 4)}}, {"points": [[60, 17.5, 6.9]]}
+        self.assertTrue(engine._drove_off(G, lost, found, [{**car, "gone": 50}]))
+        self.assertFalse(engine._drove_off(G, {**lost, "heads": {}}, found, [{**car, "gone": 50}]))
 
     def test_the_cars_that_stood_there_tell_who_came_or_left_with_them(self):
         s = copy.deepcopy(SITE)
