@@ -165,6 +165,57 @@ class FollowTest(unittest.TestCase):
         self.assertLessEqual(abs((car["axis_deg"] - 60 + 90) % 180 - 90), 15)
         self.assertFalse(car["moving"])
 
+    def two(self, a, b):
+        """Two parked cars, each on its track, for 20 s."""
+        self.A, self.B, state = a, b, []
+        for now in range(20):
+            self.look(state, [seen(i, [(t, *p) for t in range(now + 1)]) for i, p in (("a", self.A), ("b", self.B))], now)
+        self.assertEqual([c["stood"] for c in state], [True, True])
+        return state
+
+    def test_a_track_handed_from_a_parked_car_to_the_next_moves_no_car(self):
+        """At night a detector hands the track of one car to the other, for hours: the first is still there, and there is no third one."""
+        state = self.two((20.5, 6, 0), (15.5, 5.5, 0))
+        for now in range(20, 60):
+            self.look(state, [seen("a", [(t, *(self.A if t < 20 else self.B)) for t in range(now + 1)])], now)
+        b, a = sorted(state, key=lambda c: c["x"])
+        for car, place in ((a, self.A), (b, self.B)):
+            self.assertLess(math.dist((car["x"], car["y"]), place[:2]), .4)
+        self.assertFalse(any(c["moving"] for c in state))
+        self.assertEqual(a["tracks"], [])  # the track is that of the car whose box it has
+
+    def test_a_car_someone_hid_in_part_is_still_seen_to_leave(self):
+        """They stand before it, then get in: for ten seconds only its roof shows. It drives off right after."""
+        o, state = seen("c", [(t, 20.5, 6, 0) for t in range(26)] + [(26 + i, 20.5 - .5 * (i + 1), 6, 0) for i in range(8)]), []
+        for b in o["boxes"][15:25]:
+            b[4] = b[2] + .35 * (b[4] - b[2])
+        for now in range(34):
+            (car,) = self.look(state, [{**o, "boxes": o["boxes"][:now + 1]}], now)
+            if now < 26:
+                self.assertEqual((car["moving"], math.dist((car["x"], car["y"]), (20.5, 6)) < .4), (False, True), now)
+        self.assertTrue(car["moving"])
+
+    def test_one_box_around_two_parked_cars_moves_neither(self):
+        """Someone unloads between them: for a while a detector draws both as one, on the track of the first."""
+        state = self.two((20.5, 5, 0), (20.5, 7.2, 0))
+        o, b = (seen("a", [(t, *p) for t in range(40)]) for p in (self.A, self.B))
+        for x, y in zip(o["boxes"][20:35], b["boxes"][20:35]):
+            x[1:] = [min(x[1], y[1]), min(x[2], y[2]), max(x[3], y[3]), max(x[4], y[4])]
+        for now in range(20, 40):
+            self.look(state, [{**o, "boxes": o["boxes"][:now + 1]}], now)
+        for car, place in zip(sorted(state, key=lambda c: c["y"]), (self.A, self.B), strict=True):
+            self.assertLess(math.dist((car["x"], car["y"]), place[:2]), .4)
+
+    def test_how_unsteady_a_box_was_is_forgotten(self):
+        """A box around a car and who loads it, twice: minutes later the car leaves all the same."""
+        far, wait = [(12, 17.5, 6, 0), (13, 17.4, 6, 0)], G.set["car_shake_seconds"] + 20
+        places = [(t, 20.5, 6, 0) for t in range(12)] + far + [(t, 20.5, 6, 0) for t in range(14, 14 + int(wait))]
+        end = places[-1][0]
+        o, state = seen("c", places + [(end + 1 + i, 20.5 - .5 * (i + 1), 6, 0) for i in range(6)]), []
+        for now in range(int(end) + 7):
+            self.look(state, [{**o, "boxes": o["boxes"][:now + 1]}], now)
+        self.assertTrue(state[0]["moving"])
+
     def test_a_car_no_longer_seen_leaves_the_map_after_a_while(self):
         state, o = [], seen("p", [(t, 20.5, 6, 0) for t in range(5)], ended=True)
         for now in range(12):
@@ -383,6 +434,12 @@ class HistoryTest(unittest.TestCase):
                 self.out, self.state = tempfile.mkdtemp(dir=self.out), []
                 self.watch({"c": (self.still(0, 200) + out + [(t, 16, 5, 12) for t in range(207, 207 + wait)], 207 + wait)}, 0, 300 + G.set["car_unseen_seconds"])
                 self.assertEqual([(r["kind"], r["end"] <= 208) for r in self.past()[0]], [("parked", True), ("out", True)])
+
+    def test_a_car_last_seen_waiting_at_the_gate_leaves_the_map(self):
+        """A parked car stays for hours without being seen, one that waited at the gate does not."""
+        self.watch({"c": (self.still(0, 200) + self.at(200, self.LEAVE[:7]) + [(t, 16, 5, 12) for t in range(207, 247)], 247)}, 0, 250)
+        self.assertEqual(len(self.state), 1)
+        self.assertEqual(cars.look(self.g, {}, 250 + G.set["car_stop_seconds"], self.state), [])
 
     def test_a_restart_cuts_and_adds_no_passage(self):
         tracks = {"c": (self.COME + self.still(7, 200) + self.at(200, self.LEAVE), 208)}

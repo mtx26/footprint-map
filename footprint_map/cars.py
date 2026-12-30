@@ -184,6 +184,7 @@ def look(g, objects, now, state):
         last = {i: o["boxes"][-1][1:] for i, o in told.items() if o["camera"] == camera and not o["ended"]}
         for i in set(last) - outer(last):
             del told[i]
+    _at_their_place(g, state, told, {k: c["id"] for k, (_, c) in cams.items()})
     of = {}
     for i, o in told.items():
         cam, c = cams[o["camera"]]
@@ -230,16 +231,72 @@ def look(g, objects, now, state):
             fresh = max(o["boxes"][-1][0] for o in live)
             live = [o for o in live if car["stood"] or fresh - o["boxes"][-1][0] < 1]
             o = min(live, key=lambda o: math.dist((car["x"], car["y"]), (cams[o["camera"]][0].x, cams[o["camera"]][0].y)))
+            if car["stood"] and car.get("box") and car["camera"] == cams[o["camera"]][1]["id"]:
+                beside = [k["box"] for k in state if k is not car and k["stood"] and not k["moving"] and k["camera"] == car["camera"]]
+                o["boxes"] = [b for b in o["boxes"] if not _patchy(g, car["box"], b[1:], beside)]
+                if not o["boxes"]:  # still tracked, in sight in part
+                    car["last_seen"] = now
+                    continue
             _follow(g, car, cams[o["camera"]][0], o["boxes"], size)
             _keep_nose(car)
             car["camera"], car["last_seen"], car["box"] = cams[o["camera"]][1]["id"], now, _middle(o["boxes"])
             if not car["moving"] and now - car["since"] >= s["car_still_seconds"]:
                 car["stood"] = True  # still tracked and seldom told of: Frigate says nothing of a car that does not move
-        if not _on_site(g, car["x"], car["y"]) or now - car["last_seen"] > s["car_unseen_seconds" if car["stood"] else "car_lost_seconds"]:
+        # Seen at a gate for less than a stop, then no more: it drove on, or the gate that closes was taken for it.
+        brief = car["last_seen"] - car.get("halted", -math.inf) < s["car_stop_seconds"] and _gate(g, car["x"], car["y"])
+        if not _on_site(g, car["x"], car["y"]) or now - car["last_seen"] > s["car_lost_seconds" if not car["stood"] else "car_stop_seconds" if brief else "car_unseen_seconds"]:
             state.remove(car)  # out by a gate or into a building; or no longer seen
         elif car["guessed"] and not car["moving"] and _in_solid(g, car["x"], car["y"], car["axis_deg"]):
             state.remove(car)  # nobody saw it come: its first box was a poor one, or the version before kept it
+    parked = sorted((k for k in state if k["stood"] and not k["moving"]), key=lambda k: k["since"])
+    for n, b in enumerate(parked):  # two cars do not stand in one another: the one known first stays
+        a = next((k for k in parked[:n] if k in state and k["camera"] == b["camera"] and math.dist((k["x"], k["y"]), (b["x"], b["y"])) <= s["car_same_m"]
+                  and _alike(k["box"], b["box"]) >= s["car_alike_share"]), None)
+        if a:
+            a["tracks"], a["last_seen"] = [*a["tracks"], *(i for i in b["tracks"] if i not in a["tracks"])][-20:], max(a["last_seen"], b["last_seen"])
+            state.remove(b)
     return state[:]
+
+
+def _alike(a, b):
+    """How much of the two boxes together is in both: 1 the same box."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    both = max(0, w) * max(0, h)
+    return both / max(1e-9, (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both)
+
+
+def _at_their_place(g, state, told, camera):
+    """A parked car is known by its place in the image, not by its track: a detector hands the track of one car to the one
+    beside it, for a blink by day, for hours at night. A track is that of the parked car whose box it has now; what it told
+    before of another one is left out."""
+    parked = [k for k in state if k["stood"] and not k["moving"] and k.get("box")]
+    for i, o in told.items():
+        car = next((k for k in state if i in k["tracks"]), None)
+        if car and car["moving"]:
+            continue
+        near = [k for k in parked if k["camera"] == camera[o["camera"]]]
+        at = [max(((_alike(k["box"], b[1:]), n) for n, k in enumerate(near)), default=(0, None)) for b in o["boxes"]]
+        at = [near[n] if like >= g.set["car_alike_share"] else None for like, n in at]
+        known = car["path"][-1][0] if car and car["path"] else -math.inf
+        last = next((k for k, b in zip(reversed(at), reversed(o["boxes"])) if k and b[0] > known), None)
+        if last and last is not car:
+            if car:
+                car["tracks"].remove(i)
+            last["tracks"] = [*last["tracks"], i][-20:]
+            car = last
+        if car:
+            o["boxes"] = o["boxes"][max((n + 1 for n, k in enumerate(at) if k and k is not car), default=0):] or o["boxes"][-1:]
+
+
+def _patchy(g, whole, box, beside):
+    """Whether a box tells nothing of where a parked car stands: one around it and another parked one, or only what shows of
+    it behind someone, a side or the bottom still where it was. Of a car that drives off, all of them move."""
+    s, wide, high, much = g.set, whole[2] - whole[0], whole[3] - whole[1], (box[2] - box[0]) * (box[3] - box[1])
+    if _shared(whole, box) < 1 - 2 * s["car_edge_share"]:
+        return False
+    if much > wide * high:
+        return any(much > (b[2] - b[0]) * (b[3] - b[1]) and _shared(b, box) >= 1 - 2 * s["car_edge_share"] for b in beside)
+    return much < s["car_part_share"] * wide * high and any(abs(whole[k] - box[k]) <= s["car_edge_share"] * wide for k in (0, 2, 3))
 
 
 def _middle(boxes):
@@ -277,10 +334,13 @@ def _follow(g, car, cam, boxes, size):
         if not car["moving"]:
             before, now = (math.dist(q, car["home"]) for q in (car["path"][-1][1:3] if car["path"] else here, here))
             if now < before:  # farther, then back: as far as its box makes a car that stands still jump
-                car["shake"] = max(car["shake"], before)
+                if len(car["path"]) > 1:  # one image alone sets nothing off: only a jump that lasted two tells how unsteady its box is
+                    jump = min(before, math.dist(car["path"][-2][1:3], car["home"]))
+                    if jump >= car["shake"] or t - car.get("shaken", t) > s["car_shake_seconds"]:
+                        car["shake"], car["shaken"] = jump, t
                 if not car["stood"] and before > s["car_moved_m"] and (q := fit(cam, still, [car["axis_deg"]], size)):
                     car["home"] = list(q[1:3])  # its first box was perhaps the wrong one
-            enough = max(s["car_moved_m"], 1.2 * car["shake"])
+            enough = max(s["car_moved_m"], 1.2 * car["shake"] if t - car.get("shaken", t) <= s["car_shake_seconds"] else 0)
             gone = [q for q in car["path"][-2:] if math.dist(q[1:3], car["home"]) > enough]
             if len(gone) == 2 and math.dist(here, car["home"]) > enough and _one_way(car["home"], gone, here):
                 car["was"] = [car["x"], car["y"], car["axis_deg"]]
@@ -300,7 +360,7 @@ def _follow(g, car, cam, boxes, size):
                     car["turns"][str(a)] = car["turns"].get(str(a), 0) + 1 / (1 + q[0]) ** 2
                 car["axis_deg"] = float(max(axes if len(axes) < 3 else car["turns"], key=lambda a: car["turns"][str(a)]))  # on an area, not one read before it came there
                 q = fit(cam, still, [car["axis_deg"]], size)
-                if q[0] + s["car_clearer_px"] < car["off"] and math.dist(q[1:3], car["home"]) <= s["car_length_m"]:
+                if q[0] + s["car_clearer_px"] < car["off"] and math.dist(q[1:3], car["home"]) <= s["car_moved_m" if car["stood"] else "car_length_m"]:
                     car["off"], car["home"] = q[0], list(q[1:3])  # its first box was perhaps a part of it
             q = fit(cam, still, [car["axis_deg"]], size)
             if q and math.dist(q[1:3], car["home"]) <= s["car_moved_m"]:
@@ -317,7 +377,7 @@ def _follow(g, car, cam, boxes, size):
                 else:
                     car["guessed"], car["shake"] = False, 0
                 car["moving"], car["home"] = False, [car["x"], car["y"]]
-                car["stood"] = True
+                car["stood"], car["halted"] = True, t
 
 
 def _one_way(home, gone, here):

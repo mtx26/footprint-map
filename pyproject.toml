@@ -1,6 +1,6 @@
 [project]
 name = "footprint-map"
-version = "0.17.0"
+version = "0.17.1"
 description = "People filmed by your cameras, followed on a plan of your grounds"
 requires-python = ">=3.11"
 license = "MIT"
