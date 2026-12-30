@@ -34,11 +34,16 @@ ADD --checksum=sha256:486ee1cba40b25f3ea8d6783f664eca88b7c12d01078984834d36834d9
 COPY tools/prepare_model.py /
 RUN python /prepare_model.py /small.onnx /model/people.onnx && python /prepare_model.py /large.onnx /model/people-large.onnx && chmod -R a+rX /model
 
-FROM base AS reread
-USER root
+# Like `base`, on a later Debian: its driver for graphics chips is a quarter faster.
+FROM python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS reread
+RUN useradd --system --uid 10005 --no-create-home --shell /usr/sbin/nologin footprint
+ENV PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /tmp
+ENTRYPOINT ["python", "-m", "footprint_map"]
 RUN apt-get update && apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir onnxruntime-webgpu==1.27.0 numpy==2.5.5 av==19.1.0 pillow==13.0.0
 COPY --from=models /model /model
+COPY footprint_map /app/footprint_map
 USER footprint
 # Both models answer, on the processor of whoever builds: nobody in a plain image.
 RUN ["python", "-c", "import av, numpy; from footprint_map.reread import People; from footprint_map.site import SETTINGS as S; f = av.VideoFrame.from_ndarray(numpy.zeros((640, 640, 3), 'uint8'), 'rgb24'); assert all(max((p for p, _ in People(m, S)(f)), default=0) < .5 for m in ('/model/people.onnx', '/model/people-large.onnx'))"]

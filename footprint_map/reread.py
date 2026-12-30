@@ -85,10 +85,11 @@ def look(frames, find, s, there=(), second=None):
         near = [times[k] for k in todo if any(score >= s["reread_glance_score"] for score, _ in seen[k])]
         todo = {k for k, t in enumerate(times) if k not in seen and any(abs(t - n) <= s["reread_around_seconds"] + .01 for n in near)}
     best = {k: max((score for score, _ in found), default=0) for k, found in seen.items()}
-    near = [times[k] for k in best if best[k] >= s["reread_glance_score"]]
+    near = [(times[k], box) for k, found in seen.items() for score, box in found if score >= s["reread_glance_score"]]
     for k in sorted(seen) if second else ():
-        if best[k] < s["reread_second_score"] and any(abs(times[k] - n) <= s["reread_around_seconds"] + .01 for n in near):
-            seen[k] = second(frames[k][1])
+        around = [box for t, box in near if abs(times[k] - t) <= s["reread_around_seconds"] + .01]
+        if around and best[k] < s["reread_second_score"]:
+            seen[k] = second(frames[k][1], around)
     return [(times[k], seen[k]) for k in sorted(seen)]
 
 
@@ -117,13 +118,15 @@ class People:
         """An image as high as the squares it is looked at in, in the two bytes a dot or less it is kept in meanwhile."""
         return frame.reformat(width=max(self.side, round(frame.width * self.side / frame.height / 2) * 2), height=self.side, format="yuv420p")
 
-    def __call__(self, frame):
-        """[(score, [x1, y1, x2, y2])], in heights of the image."""
+    def __call__(self, frame, around=None):
+        """[(score, [x1, y1, x2, y2])], in heights of the image; around: only in the squares that hold a part of these boxes."""
         n, wide = self.side, frame.width
         image = frame.to_ndarray(format="rgb24")
         count, found = math.ceil(wide / n), []
         for i in range(count):
             left = round(i * (wide - n) / max(1, count - 1))
+            if around is not None and not any(x1 * n < left + n and x2 * n > left for x1, _, x2, _ in around):
+                continue
             part = image[:, left:left + n]
             small = part.reshape(n // 4, 4, n // 4, 4, 3).mean((1, 3, 4))
             old = self.before.get(left)
