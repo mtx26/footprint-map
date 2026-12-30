@@ -60,7 +60,7 @@ class RereadTest(unittest.TestCase):
         got = ask(lambda k: [(score(k), here)] if score(k) else [], lambda k, around: asked.append(k) or [(.9, there)])
         self.assertEqual(asked, [25, 26, 27, 28, 29, 31, 32, 34, 35, 36, 37, 38])
         self.assertEqual([[b for _, b in found] for _, found in got[30:34]], [[here], [there, here], [there], [here]])
-        statues = lambda k: [(.95, here if k % 9 else box(.6))]  # two of them, side by side
+        statues = lambda k: [(.95, here if k % 9 else box(.65))]  # two of them, side by side
         self.assertEqual(reread.follow(ask(lambda k: [(.5 if k % 5 == 0 else .3, here)], lambda k, around: statues(k)), S), [])
 
     def test_two_people_far_apart_are_two(self):
