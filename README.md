@@ -45,7 +45,7 @@ python -m footprint_map watch my-site.json http://frigate:5000 ./state --map=838
 
 `--picture=FILE` draws the map on a picture of the site seen from right above, made with any tool, instead of the shapes of the site file: [Live map](docs/design.md#live-map).
 
-`--look=MODEL` also compares how two people look when where they are does not tell who is who; it needs the image tagged `-look`, whose model is `/model/person.xml`: [Who is who by how they look](docs/design.md#who-is-who-by-how-they-look).
+`--look=MODEL` also compares how two people look, when where they are does not tell who is who and when they pass one another; it needs the image tagged `-look`, whose model is `/model/person.xml`: [Who is who by how they look](docs/design.md#who-is-who-by-how-they-look).
 
 ```sh
 # Without waiting for people: an export played look by look as if it happened now, then how good the map was
@@ -64,7 +64,7 @@ A visit is one person from the first sighting to the last: the pieces of one cam
 The same program runs from the image `ghcr.io/mtx26/footprint-map` (non-root, it writes only in the folder it is given):
 
 ```sh
-docker run --rm --read-only -v ./my-site.json:/site.json:ro -v ./state:/state ghcr.io/mtx26/footprint-map:0.17.1 watch /site.json http://frigate:5000 /state
+docker run --rm --read-only -v ./my-site.json:/site.json:ro -v ./state:/state ghcr.io/mtx26/footprint-map:0.17.2 watch /site.json http://frigate:5000 /state
 ```
 
 ## Tests

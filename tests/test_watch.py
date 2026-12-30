@@ -594,8 +594,9 @@ class WatchTest(unittest.TestCase):
         class Coats:
             followed = ()
 
-            def follow(self, events):
+            def follow(self, events, skip):
                 self.followed = {e["id"] for e in events}
+                return events
 
             def __call__(self, a, b):
                 assert {a, b} <= self.followed

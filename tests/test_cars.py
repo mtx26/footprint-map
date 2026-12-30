@@ -216,6 +216,20 @@ class FollowTest(unittest.TestCase):
             self.look(state, [{**o, "boxes": o["boxes"][:now + 1]}], now)
         self.assertTrue(state[0]["moving"])
 
+    def test_one_box_across_two_parked_cars_moves_neither(self):
+        """The same with a tailgate open: the box holds neither of them whole, for over a minute."""
+        state = self.two((20.5, 5, 0), (20.5, 7.2, 0))
+        o, b = (seen("a", [(t, *p) for t in range(120)]) for p in (self.A, self.B))
+        for x, y in zip(o["boxes"][20:100], b["boxes"][20:100]):
+            both = [min(x[1], y[1]), min(x[2], y[2]), max(x[3], y[3]), max(x[4], y[4])]
+            cut = .12 * (both[2] - both[0])
+            x[1:] = [both[0] + cut, both[1], both[2] - cut, both[3]]
+        for now in range(20, 120):
+            self.look(state, [{**o, "boxes": o["boxes"][:now + 1]}], now)
+            self.assertEqual(len(state), 2, now)
+            for car, place in zip(sorted(state, key=lambda c: c["y"]), (self.A, self.B), strict=True):
+                self.assertLess(math.dist((car["x"], car["y"]), place[:2]), .4, now)
+
     def test_a_car_no_longer_seen_leaves_the_map_after_a_while(self):
         state, o = [], seen("p", [(t, 20.5, 6, 0) for t in range(5)], ended=True)
         for now in range(12):
@@ -573,6 +587,26 @@ class NoseTest(unittest.TestCase):
                 c["last_seen"] = now
                 watch.tint(G, "http://frigate", [c], now)
         self.assertEqual((asked, c["colour"], c["nose_deg"]), (["http://frigate/api/front/latest.png?height=180"] * 3, [60, 80, 120], 0))
+
+
+    def test_a_colour_is_not_read_while_someone_may_stand_before_the_car(self):
+        c, asked = self.car(id="c", last_seen=100), []
+
+        def get(url, timeout):
+            asked.append(url)
+            return io.BytesIO(png(self.image(c, .1)))
+        with mock.patch.object(watch.urllib.request, "urlopen", get):
+            watch.tint(G, "http://frigate", [c], 100, [{"camera": "front", "last_seen": 100}])
+            self.assertEqual((asked, c["colour"]), ([], None))
+            watch.tint(G, "http://frigate", [c], 100, [{"camera": "back", "last_seen": 100}, {"camera": "front", "last_seen": 50}])
+        self.assertEqual((len(asked), c["colour"]), (1, [60, 80, 120]))
+
+    def test_one_odd_image_does_not_make_the_colour(self):
+        c = self.car(id="c")
+        with mock.patch.object(cars, "colour", side_effect=[[180, 150, 110], [200, 202, 205], [205, 204, 203], [0, 0, 0]]):
+            for _ in range(4):
+                cars.told(G, c, self.image(c, .1))
+        self.assertEqual(c["colour"], [200, 202, 203])  # yellowed once by a lamp
 
 
 class FeedTest(unittest.TestCase):

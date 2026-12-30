@@ -93,11 +93,12 @@ def _messages(url):
                         whole = b""
 
 
-def hear(frigate, out, boxes, cars=None):
+def hear(frigate, out, boxes, cars=None, look=None):
     """Notes the whole box of each person as Frigate tells it, in `boxes` ({id: [[[x, y, w, h], time]]}, 0 to 1 in the
     image) and in boxes.jsonl, until Frigate hangs up (an OSError). Its list of people gives the feet at each moment
     but the box of one image only; the head is needed when the feet are under the image. No image is kept.
-    cars: where the boxes of the cars go (`feed.Feed`), when they are followed; they are not written."""
+    cars: where the boxes of the cars go (`feed.Feed`), when they are followed; they are not written.
+    look: who looks at the people meanwhile (`look.Look`), when they are to be compared."""
     url = frigate.rstrip("/")
     with urllib.request.urlopen(url + "/api/config", timeout=20) as f:
         size = {n: (c["detect"]["width"], c["detect"]["height"]) for n, c in json.load(f)["cameras"].items()}
@@ -118,6 +119,8 @@ def hear(frigate, out, boxes, cars=None):
             cars.take(e["id"], e["camera"], t, box, m.get("type") == "end")
             continue
         boxes.setdefault(e["id"], []).append([box, t])
+        if look:
+            look.told(e["camera"], e["id"], t, box, m.get("type") == "end")
         with open(os.path.join(out, "boxes.jsonl"), "a", encoding="utf-8") as f:
             f.write(json.dumps({"id": e["id"], "time": t, "box": box}) + "\n")
 
@@ -347,7 +350,7 @@ def cycle(g, events, now, out, written, skip=(), known=None, cars=None, look=Non
     unsteady: the cameras of Frigate whose picture comes late or with gaps (`unsteady`)."""
     parked, cars = None if cars is None else [r for r in carlib.known(g, out, now) if r["kind"] == "parked"], cars or []
     if look:
-        look.follow(events)
+        events = look.follow(events, skip)
     V, parked = engine.run(g, events, skip, parked, look)["visits"], parked or []
     gone = g.set["link_seconds"]
     unsteady = {c["id"] for c in g.site["cameras"] if c.get("frigate", c["id"]) in unsteady}
@@ -721,12 +724,14 @@ def report(q):
                         for s in [q["back"]["all"], *q["back"]["spans"]] if s["times"])])
 
 
-def tint(g, frigate, state, now):
+def tint(g, frigate, state, now, people=()):
     """The colour and the nose of the parked cars that have none yet, one car at a look: read from the image of the
-    moment, of which only three numbers and an angle are kept."""
+    moment, of which only three numbers and an angle are kept.
+    people: those on the site now. Not from a camera that sees one of them: they may stand before the car."""
     name = {c["id"]: c.get("frigate", c["id"]) for c in g.site["cameras"]}
-    car = next((c for c in state if not c["moving"] and c.get("box") and (not c["colour"] or c["stood"] and not carlib.settled(g, c) and carlib.end_seen(g, c))
-                and c["last_seen"] == now and now - c.get("looked", 0) > 60), None)
+    busy = {p["camera"] for p in people if now - p["last_seen"] <= g.set["overlap_seconds"]}
+    car = next((c for c in state if not c["moving"] and c.get("box") and (len(c.get("shades", ())) < g.set["car_colour_times"] or c["stood"] and not carlib.settled(g, c) and carlib.end_seen(g, c))
+                and c["last_seen"] == now and now - c.get("looked", 0) > 60 and c["camera"] not in busy), None)
     if car:
         car["looked"] = now
         with urllib.request.urlopen(f"{frigate.rstrip('/')}/api/{urllib.parse.quote(name[car['camera']])}/latest.png?height=180", timeout=20) as f:
@@ -755,7 +760,7 @@ def run(g, frigate, out, skip=(), listen=None, names=(), cars=False, look=None, 
     def ears():
         while True:
             try:
-                hear(frigate, out, boxes, feed)
+                hear(frigate, out, boxes, feed, look)
             except Exception as e:  # without the boxes, feet under the image are placed halfway: the watch goes on
                 print(time.strftime("%Y-%m-%d %H:%M:%S"), "listening again soon:", e, flush=True)
             if feed:
@@ -777,7 +782,7 @@ def run(g, frigate, out, skip=(), listen=None, names=(), cars=False, look=None, 
             people, ended = cycle(g, boxed(fetch(frigate, now - g.set["window_seconds"]), boxes), now, out, written, skip, known, state if cars else None, look, unsteady(frigate))
             if cars:
                 carlib.keep(out, state)
-                tint(g, frigate, state, now)
+                tint(g, frigate, state, now, people)
             if ended or len(people) != before:
                 print(time.strftime("%Y-%m-%d %H:%M:%S"), f"{len(people)} on the site, {len(ended)} visits ended", flush=True)
             before = len(people)

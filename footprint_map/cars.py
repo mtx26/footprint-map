@@ -289,14 +289,20 @@ def _at_their_place(g, state, told, camera):
 
 
 def _patchy(g, whole, box, beside):
-    """Whether a box tells nothing of where a parked car stands: one around it and another parked one, or only what shows of
-    it behind someone, a side or the bottom still where it was. Of a car that drives off, all of them move."""
-    s, wide, high, much = g.set, whole[2] - whole[0], whole[3] - whole[1], (box[2] - box[0]) * (box[3] - box[1])
-    if _shared(whole, box) < 1 - 2 * s["car_edge_share"]:
-        return False
-    if much > wide * high:
-        return any(much > (b[2] - b[0]) * (b[3] - b[1]) and _shared(b, box) >= 1 - 2 * s["car_edge_share"] for b in beside)
-    return much < s["car_part_share"] * wide * high and any(abs(whole[k] - box[k]) <= s["car_edge_share"] * wide for k in (0, 2, 3))
+    """Whether a box tells nothing of where a parked car stands: one that lies on another parked car as its own never does,
+    drawn around both or around the other, or only what shows of it behind someone, a side or the bottom still where it was.
+    Of a car that drives off, all of them move."""
+    s, wide, high = g.set, whole[2] - whole[0], whole[3] - whole[1]
+    if any(_covered(b, box) >= s["car_alike_share"] > _covered(b, whole) for b in beside):
+        return True
+    return (_shared(whole, box) >= 1 - 2 * s["car_edge_share"] and (box[2] - box[0]) * (box[3] - box[1]) < s["car_part_share"] * wide * high
+            and any(abs(whole[k] - box[k]) <= s["car_edge_share"] * wide for k in (0, 2, 3)))
+
+
+def _covered(a, b):
+    """How much of the first box is in the second."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    return max(0, w) * max(0, h) / max(1e-9, (a[2] - a[0]) * (a[3] - a[1]))
 
 
 def _middle(boxes):
@@ -580,12 +586,15 @@ def nose(g, car, rows):
 
 
 def told(g, car, rows):
-    """Takes the colour and the nose of a parked car from an image. The nose needs the same answer several times."""
+    """Takes the colour and the nose of a parked car from an image. The colour is the middle one of several: a lamp or a
+    cloud changes one of them. The nose needs the same answer several times."""
     n, box = g.set["car_nose_times"], [v / m for v, m in zip(car["box"], next((c.W, c.H) for c, k in _cameras(g).values() if k["id"] == car["camera"]) * 2)]
     new = colour(rows, box, g.set["car_light"])
     if not new:
         return
-    car["colour"] = car["colour"] or new
+    if len(shades := car.get("shades", [])) < g.set["car_colour_times"]:
+        car["shades"] = shades = [*shades, new]
+        car["colour"] = [int(statistics.median(c[k] for c in shades)) for k in range(3)]
     if (front := nose(g, car, rows)) is None or settled(g, car):
         return
     car["noses"] = [*car["noses"], front][-n:]
