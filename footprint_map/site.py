@@ -112,6 +112,19 @@ SETTINGS = {
     "replay_seconds": 20,       # live map: a past visit is played again in this long at most, a longer one faster
     "replay_car_times": 2,      # live map: but never faster than this many times the real pace while a car comes or leaves
     "journal_visits": 24,       # live map: how many past visits are given at once
+    "reread_margin_seconds": 10,  # reread: the recordings are read from this long before Frigate found someone, to this long after
+    "reread_every_seconds": 0.4,  # reread: an image this often
+    "reread_still_light": 12,   # reread: a part of the image where nothing changed since it was looked at is not looked at again:
+    "reread_still_share": 0.002,  # no more of it than this got lighter or darker by more than that, out of 255
+    "reread_sure": 0.65,        # reread: a person found with this score starts a way
+    "reread_maybe": 0.2,        # and one found with this score continues it
+    "reread_times": 3,          # found for sure fewer times than this, it is nobody
+    "reread_lost_seconds": 2,   # reread: someone not found for this long is lost; found again, they are another piece of way
+    "reread_join_seconds": 6,   # and the pieces are joined over this long at most, knowing what comes next
+    "reread_step": 0.35,        # reread: from one image to the next, the middle of a person moves by this part of their height at most
+    "reread_pace": 0.4,         # and by this part more for each second between the two
+    "reread_still_score": 0.8,  # reread: what never moves and never reaches this score is a thing
+    "reread_name_seconds": 2,   # reread: how far apart the clock of a recording and that of Frigate can be, when a name is given back
     "scene_seconds": 30,        # past visits: someone first seen beside a car (`vehicle_reach_m`) this long after it stopped is shown with it, and came with it, or last seen there this long before it left, left with it, whatever door is there
     "scene_max_seconds": 600,   # and those there at the same time make one scene, unless it would last longer than this: then several, each still showing all who were there
     "journal_seconds": 2,       # live map: and the answer waits no longer than this for their drawing; the page asks for the rest. Above 0, and well under the 10 s after which Home Assistant gives up

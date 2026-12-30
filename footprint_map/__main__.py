@@ -25,12 +25,17 @@
   python -m footprint_map rehearse SITE.json EVENTS.json FOLDER [--skip=NAME] [--boxes=FILE]
                                                   the export, look by look, as if it happened now: writes in the folder
                                                   what `watch` would have written, and what the map would have shown
+  python -m footprint_map reread SITE.json FRIGATE_URL WATCH_FOLDER FOLDER --model=FILE [--since=TIME] [--until=TIME] [--skip=NAME]
+                                                  reads the recordings again around who Frigate found (seconds since
+                                                  1970, else the last day), and writes in FOLDER the journal it gives;
+                                                  the folder of `watch` is only read
   python -m footprint_map quality FOLDER [SITE.json]
                                                   how good the live map was, judged afterwards: how far each dot was
                                                   from where the journal now says the person was
 """
 import json
 import sys
+import time
 
 from . import engine, watch
 from . import site as sitefile
@@ -73,6 +78,14 @@ def main(argv):
             watch.rehearse(g, watch.boxed(json.load(f), boxes), argv[3], skip)
         print(watch.report(watch.quality(argv[3], g.set)))
         return 0
+    if argv[:1] == ["reread"]:
+        from . import reread  # not the standard library alone: only for who asks
+        told = dict(a[2:].split("=", 1) for a in argv if a.startswith(("--model=", "--since=", "--until=")))
+        argv = [a for a in argv if not a.startswith("--")]
+        if len(argv) == 5 and "model" in told:
+            until = float(told.get("until", time.time()))
+            reread.run(Ground(sitefile.load(argv[1])), *argv[2:], told["model"], float(told.get("since", until - 86400)), until, skip)
+            return 0
     if len(argv) in (2, 3) and argv[0] == "quality":
         print(watch.report(watch.quality(argv[1], *([Ground(sitefile.load(argv[2])).set] if len(argv) == 3 else []))))
         return 0
