@@ -3,7 +3,8 @@ model, and a way decided knowing what comes next. What it finds has the shape of
 cars are told by the same engine. The journal goes in a folder of its own: that of `watch` is only read.
 
 Not the standard library alone: it needs `onnxruntime` (or `onnxruntime-webgpu`, for a graphics chip), `numpy` and `av`, and a model of the D-FINE family (Apache 2.0) that
-gives `logits` and `pred_boxes`. Images are read in memory from Frigate, one after the other; none is written."""
+gives `logits` and `pred_boxes`; and `Pillow` with a model that turns the image of a person into a vector, when how they
+look is compared (`--look`). Images are read in memory from Frigate, one after the other; none is written, nor any vector."""
 import io
 import json
 import math
@@ -129,6 +130,78 @@ class People:
         return once(found)
 
 
+class Wear:
+    """How people look, as vectors: closer for one person than for two. The model is of the SigLIP 2 NaFlex family, trained
+    to tell people apart: it takes an image cut in tiles of 16 dots, 11 across and 22 down here."""
+    def __init__(self, model, s, threads=1):
+        import numpy
+        import onnxruntime
+        from PIL import Image
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = threads
+        self.net = onnxruntime.InferenceSession(model, options, providers=["CPUExecutionProvider"])
+        self.np, self.Image, self.s, self.looks = numpy, Image, s, 0
+
+    def __call__(self, frame, boxes):
+        """The vector of the person in each box [x1, y1, x2, y2], in heights of the image; none from an infrared image."""
+        np, image = self.np, frame.to_image()
+        small = image.resize((96, 54))
+        if carlib.colour([[small.getpixel((x, y)) for x in range(96)] for y in range(54)], (0, 0, 1, 1), light=0) is None:
+            return []
+        out = []
+        for x1, y1, x2, y2 in boxes:
+            h = image.height
+            part = image.crop((max(0, int(x1 * h)), max(0, int(y1 * h)), int(x2 * h), int(y2 * h))).resize((176, 352), self.Image.BILINEAR)
+            tiles = (np.asarray(part, np.float32) / 127.5 - 1).reshape(22, 16, 11, 16, 3).transpose(0, 2, 1, 3, 4).reshape(242, 768)
+            given, real = np.zeros((1, 256, 768), np.float32), np.zeros((1, 256), np.int64)
+            given[0, :242], real[0, :242] = tiles, 1
+            v = self.net.run(None, {"pixel_values": given, "pixel_attention_mask": real, "spatial_shapes": np.array([[22, 11]], np.int64)})[0].ravel()
+            self.looks += 1
+            out.append((v / np.linalg.norm(v)).tolist())
+        return out
+
+
+def worn(frames, images, wear, s):
+    """How those found for sure look, now and then: {(time, box): vector}. Not who is behind someone else."""
+    out, at, last = {}, dict(frames), -math.inf
+    for t, found in images:
+        sure = [tuple(box) for score, box in found if score >= s["reread_sure"]]
+        clear = [b for b in sure if all(o is b or _over(b, o) <= s["cross_hidden_share"] for o in sure)]
+        if clear and t - last >= s["reread_look_seconds"] - .01:
+            last = t
+            out.update(zip([(t, b) for b in clear], wear(at[t], clear)))
+    return out
+
+
+def _over(a, b):
+    """The part of a box another one covers."""
+    return max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1])) / ((a[2] - a[0]) * (a[3] - a[1]) or 1)
+
+
+def mean(vectors):
+    """What several images of one person have in common, of length 1; None from none."""
+    total = [sum(q) for q in zip(*vectors)]
+    long = math.hypot(*total)
+    return [q / long for q in total] if long else None
+
+
+def unlike(a, b):
+    """0 the same, 1 nothing in common; None when one of them is not known."""
+    return None if a is None or b is None else 1 - sum(p * q for p, q in zip(a, b))
+
+
+def _seen(way, looks):
+    return [(k, looks[t, tuple(box)]) for k, (t, box, _) in enumerate(way) if (t, tuple(box)) in looks]
+
+
+def _one_each(way, looks, s):
+    """A way cut where someone else goes on with it: how they look changes there, and stays changed."""
+    V, n, most = _seen(way, looks), s["reread_look_times"], s["reread_look_most"]
+    change = [(unlike(mean(v for _, v in V[max(0, k - most):k]), mean(v for _, v in V[k:k + most])), V[k][0]) for k in range(n, len(V) - n + 1)]
+    far, k = max(change, default=(0, 0))
+    return [way] if far <= s["reread_look_apart"] else _one_each(way[:k], looks, s) + _one_each(way[k:], looks, s)
+
+
 def _middle(b):
     return (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, b[3] - b[1]
 
@@ -139,9 +212,10 @@ def _off(a, b, on=(0, 0)):
     return math.hypot(u - x - on[0], v - y - on[1]) / max(h, k) if .5 < k / h < 2 else None
 
 
-def follow(images, s):
+def follow(images, s, looks=None):
     """The way of each person through the images of a camera: images = [(time, [(score, box)])], gives [[(time, box, score)]].
-    Who is found for sure is matched first, then who may be (as ByteTrack does); the pieces are then joined, the closest first."""
+    Who is found for sure is matched first, then who may be (as ByteTrack does); the pieces are then joined, the closest first.
+    looks: how they look at some of these moments (`worn`): a way two people share is cut, and never joined again."""
     ways, live = [], []
     for t, found in images:
         live, left = [w for w in live if t - w[-1][0] <= s["reread_lost_seconds"]], list(found)
@@ -166,13 +240,15 @@ def follow(images, s):
                 live.append([(t, box, score)])
                 ways.append(live[-1])
     ways = [w for w in ways if sum(p[2] >= s["reread_sure"] for p in w) >= s["reread_times"]]
+    looks = looks or {}
+    ways = [piece for w in ways for piece in _one_each(w, looks, s)]
     while True:
         pairs = []
         for a in ways:
             for b in ways:
                 gap = b[0][0] - a[-1][0]
                 off = _off(a[-1][1], b[0][1]) if 0 < gap <= s["reread_join_seconds"] else None
-                if off is not None and off < s["reread_step"] + s["reread_pace"] * gap:
+                if off is not None and off < s["reread_step"] + s["reread_pace"] * gap and (unlike(*(mean(v for _, v in _seen(w, looks)) for w in (a, b))) or 0) <= s["reread_look_apart"]:
                     pairs.append((off, len(pairs), a, b))
         if not pairs:
             break
@@ -209,37 +285,116 @@ def named(found, events, s):
     return [{**f, "sub_label": next(iter(names[k]))} if len(names.get(k, ())) == 1 else f for k, f in enumerate(found)]
 
 
-def run(g, frigate, state, out, model, since, until, skip=()):
-    """The journal of the people between two times, read again. Returns the visits."""
-    s, find = g.set, People(model, g.set)
+def passage(g, frigate, heard, a, b, find, wear=None):
+    """The people of all the cameras between two times: what Frigate would have listed, and how each looks {id: vector}.
+    find: who looks for people (`People`), by the name of a camera, or under None for the others."""
+    s, found, looked = g.set, [], {}
+    for camera in dict.fromkeys(c.get("frigate", c["id"]) for c in g.site["cameras"] if fitted(c)):
+        people = find.get(camera) or find[None]
+        people.start()
+        images, looks, frames, last, wide = [], {}, [], -math.inf, 1
+        there = [(e["start_time"], e["end_time"]) for e in heard if e["camera"] == camera]
+
+        def read():
+            seen = look(frames, people, s, there)
+            images.extend(seen)
+            if wear:
+                looks.update(worn(frames, seen, wear, s))
+        for t, frame in recorded(frigate, camera, a, b):
+            if t - last >= s["reread_every_seconds"] - .01:
+                last, wide = t, frame.width / frame.height
+                if frames and t - frames[0][0] >= s["reread_block_seconds"]:  # not all kept in memory at once
+                    read()
+                    frames.clear()
+                frames.append((t, people.small(frame)))
+        read()
+        ways = follow(images, s, looks)
+        told = as_events(camera, ways, wide)
+        found += told
+        looked.update((e["id"], mean(v for _, v in _seen(w, looks))) for e, w in zip(told, ways))
+    return found, looked
+
+
+def visits(g, found, looked, state, skip=()):
+    """The visits of who was found, by the engine of the live map. state: the folder of `watch`, for its cars."""
+    parked = [r for r in carlib.known(g, state, time.time()) if r["kind"] == "parked"]
+    return engine.run(g, found, skip, parked, lambda a, b: unlike(looked.get(a), looked.get(b)), g.set["reread_look_apart"])["visits"]
+
+
+def _write(path, text):
+    """All of it or nothing: the map may be reading."""
+    with open(path + ".new", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(path + ".new", path)
+
+
+def write(g, out, found, V, spans):
+    _write(os.path.join(out, "events.json"), json.dumps(found))
+    _write(os.path.join(out, "journal.txt"), "".join(line + "\n" for line in engine.journal(V, g)))
+    _write(os.path.join(out, "journal.jsonl"), "".join(json.dumps(v, ensure_ascii=False) + "\n" for v in V))
+    _write(os.path.join(out, "read.json"), json.dumps(spans))
+
+
+def kept(out):
+    """What was read before: the people, the visits and the times read."""
+    def told(name, read):
+        try:
+            with open(os.path.join(out, name), encoding="utf-8") as f:
+                return read(f)
+        except FileNotFoundError:
+            return []
+    return told("events.json", json.load), told("journal.jsonl", lambda f: [json.loads(line) for line in f]), told("read.json", json.load)
+
+
+def due(heard, spans, now, s):
+    """What is to be read now: the periods that hold someone not read yet, over long enough for the recording to be whole.
+    Someone still there keeps their period waiting, `reread_wait_seconds` at most: read then, it is again once they left."""
+    done = [e for e in heard if e.get("end_time")]
+    new = [e for e in done if not any(a <= e["start_time"] and e["end_time"] <= b for a, b in spans)]
+    late = now - s["reread_settle_seconds"]
+    there = [e["start_time"] for e in heard if not e.get("end_time") and now - e["start_time"] < s["reread_wait_seconds"]]
+    return [[a, b] for a, b in periods(done, s) if b < late and any(a <= e["start_time"] <= b for e in new) and not any(t <= b + s["link_seconds"] for t in there)]
+
+
+def again(g, before, span, new, looked, state, skip=()):
+    """The people, the visits and the times read, once a period was: only the visits it can change are told again."""
+    (found, V, spans), (a, b), s = before, span, g.set
+    found = sorted([f for f in found if f["end_time"] < a or f["start_time"] > b] + new, key=lambda f: f["start_time"])
+    cut = a  # back to a time nobody was there for longer than two sightings of one person can be apart
+    for f in sorted(found, key=lambda f: -f["end_time"]):
+        if f["end_time"] >= cut - s["link_seconds"]:
+            cut = min(cut, f["start_time"])
+    near = [f for f in found if f["start_time"] >= cut]
+    old = time.time() - s["keep_days"] * 86400
+    V = [v for v in V if old < v["start"] and v["end"] < cut] + visits(g, near, looked, state, skip)
+    return [f for f in found if f["start_time"] > old], V, sorted([p for p in spans if p[1] > old and not (a <= p[0] and p[1] <= b)] + [span])
+
+
+def run(g, frigate, state, out, models, since=None, until=None, skip=(), looks=None):
+    """The journal of the people between two times, read again; without `until`, of each passage once it is over, for ever.
+    models: the file that finds people, by the name of a camera, or under None for the others; looks: the one that compares them."""
+    s = g.set
     if os.path.realpath(state) == os.path.realpath(out):
         raise ValueError("the journal read again goes in a folder of its own")
     os.makedirs(out, exist_ok=True)
-    heard = [e for e in watch.fetch(frigate, since) if e["start_time"] < until and e.get("end_time") and e.get("sub_label") not in skip]
-    found, looked = [], 0
-    for a, b in periods(heard, s):
-        for camera in dict.fromkeys(c.get("frigate", c["id"]) for c in g.site["cameras"] if fitted(c)):
-            find.start()
-            images, frames, last, wide = [], [], -math.inf, 1
-            there = [(e["start_time"], e["end_time"]) for e in heard if e["camera"] == camera]
-            for t, frame in recorded(frigate, camera, a, b):
-                if t - last >= s["reread_every_seconds"] - .01:
-                    last, wide = t, frame.width / frame.height
-                    if frames and t - frames[0][0] >= s["reread_block_seconds"]:  # not all kept in memory at once
-                        images += look(frames, find, s, there)
-                        frames = []
-                    frames.append((t, find.small(frame)))
-            images += look(frames, find, s, there)
-            looked += len(images)
-            found += as_events(camera, follow(images, s), wide)
-        print(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(a)), f"{b - a:.0f} s read again, {looked} images so far, {find.looks} looks", flush=True)
-    found = named(found, heard, s)
-    with open(os.path.join(out, "events.json"), "w", encoding="utf-8") as f:
-        json.dump(found, f)
-    parked = [r for r in carlib.known(g, state, time.time()) if r["kind"] == "parked"]
-    V = engine.run(g, found, skip, parked)["visits"]
-    with open(os.path.join(out, "journal.jsonl"), "w", encoding="utf-8") as f:
-        f.writelines(json.dumps(v, ensure_ascii=False) + "\n" for v in V)
-    with open(os.path.join(out, "journal.txt"), "w", encoding="utf-8") as f:
-        f.writelines(line + "\n" for line in engine.journal(V, g))
-    return V
+    nets = {m: People(m, s) for m in set(models.values())}
+    find, wear, looked, now = {c: nets[m] for c, m in models.items()}, Wear(looks, s) if looks else None, {}, kept(out)
+    while True:
+        try:
+            t = until or time.time()
+            heard = [e for e in watch.fetch(frigate, since or t - s["window_seconds"]) if e["start_time"] < t and e.get("sub_label") not in skip]
+            for a, b in periods([e for e in heard if e.get("end_time")], s) if until else due(heard, now[2], t, s):
+                start = time.monotonic()
+                there = [e for e in heard if e.get("end_time")]
+                new, how = passage(g, frigate, there, a, b, find, wear)
+                looked = {**{f["id"]: looked[f["id"]] for f in now[0] if f["id"] in looked and f["end_time"] > a - s["window_seconds"]}, **how}
+                now = again(g, now, [a, b], named(new, there, s), looked, state, skip)
+                write(g, out, *now)
+                print(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(a)), f"{b - a:.0f} s read again in {time.monotonic() - start:.0f} s, {len(new)} ways", flush=True)
+        except Exception as e:  # Frigate restarting must not stop it
+            if until:
+                raise
+            print(time.strftime("%Y-%m-%d %H:%M:%S"), "not read again:", e, flush=True)
+        if until:
+            return now[1]
+        time.sleep(s["reread_poll_seconds"])

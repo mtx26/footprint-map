@@ -129,6 +129,13 @@ SETTINGS = {
     "reread_pace": 0.4,         # and by this part more for each second between the two
     "reread_still_score": 0.8,  # reread: what never moves and never reaches this score is a thing
     "reread_name_seconds": 2,   # reread: how far apart the clock of a recording and that of Frigate can be, when a name is given back
+    "reread_look_seconds": 0.8,  # reread, with a model to compare how people look: each is looked at this often,
+    "reread_look_apart": 0.6,   # and two are never one person when more unlike than this (0 the same, 1 nothing in common),
+    "reread_look_times": 2,     # on this many images of each at least when a way is cut in two,
+    "reread_look_most": 4,      # and the closest ones to the cut, this many at most
+    "reread_settle_seconds": 30,  # reread, for ever: a period is read this long after it ended, the recording being whole,
+    "reread_wait_seconds": 600,  # someone still there making it wait this long at most
+    "reread_poll_seconds": 20,  # and Frigate is asked this often
     "scene_seconds": 30,        # past visits: someone first seen beside a car (`vehicle_reach_m`) this long after it stopped is shown with it, and came with it, or last seen there this long before it left, left with it, whatever door is there
     "scene_max_seconds": 600,   # and those there at the same time make one scene, unless it would last longer than this: then several, each still showing all who were there
     "journal_seconds": 2,       # live map: and the answer waits no longer than this for their drawing; the page asks for the rest. Above 0, and well under the 10 s after which Home Assistant gives up

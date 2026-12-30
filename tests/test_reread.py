@@ -1,5 +1,7 @@
 """Reading the recordings again: what is decided from the boxes found, on invented walks. The model itself is not tried here."""
 import math
+import tempfile
+import time
 import unittest
 
 from footprint_map import engine, reread
@@ -71,6 +73,50 @@ class RereadTest(unittest.TestCase):
         self.assertEqual(named(late), ["Ada"])
         self.assertEqual(named(late, {**late, "sub_label": "Bob"}), [None])  # two names for one: not known
         self.assertEqual(named({**late, "camera": "back"}), [None])
+
+    def test_a_way_two_people_share_is_cut_and_not_joined_again(self):
+        """Someone passes in front of another one, whose way goes on with them."""
+        w = walk(.2, 1.2, range(40))
+        ada, bob = [1, 0, 0], [0, 1, 0]
+        seen = lambda who: {(round(k * .4, 1), tuple(w[k][1])): who(k) for k in range(0, 40, 2)}
+        ways = reread.follow(images(w), S, seen(lambda k: ada if k < 20 else bob))
+        self.assertEqual([(v[0][0], v[-1][0]) for v in ways], [(0, 7.6), (8, 15.6)])
+        self.assertEqual(len(reread.follow(images(w), S, seen(lambda k: ada))), 1)
+        self.assertEqual(len(reread.follow(images(w), S, seen(lambda k: bob if k == 20 else ada))), 1)  # one odd image says nothing
+
+    def test_who_looks_unlike_is_not_who_was_lost(self):
+        a, b = event("front", [(0, 15.2, 7), (2, 17.5, 6.9)]), event("front", [(6, 18.5, 7), (8, 19.6, 7.3)])
+        visits = lambda looks: len(engine.run(G, [a, b], look=lambda p, q: reread.unlike(looks.get(p), looks.get(q)), apart=S["reread_look_apart"])["visits"])
+        self.assertEqual((visits({}), visits({a["id"]: [1, 0], b["id"]: [1, 0]}), visits({a["id"]: [1, 0], b["id"]: [0, 1]})), (1, 1, 2))
+
+    def test_only_who_is_behind_someone_is_not_looked_at(self):
+        there, behind, away = (.2, .2, .4, .8), (.22, .2, .4, .7), (1, .2, 1.2, .8)
+        asked = []
+        got = reread.worn([(0, "x"), (.4, "y"), (.8, "z")], [(t, [(.9, list(b)) for b in (there, behind, away)]) for t in (0, .4, .8)],
+                          lambda frame, boxes: asked.append(frame) or [[1, 0]] * len(boxes), S)
+        self.assertEqual((asked, {b for _, b in got}), (["x", "z"], {away}))
+
+    def test_a_passage_is_read_once_it_is_over(self):
+        e = lambda a, b: {"start_time": a, "end_time": b}
+        self.assertEqual(reread.due([e(100, 120)], [], 140, S), [])  # the recording may not be whole
+        self.assertEqual(reread.due([e(100, 120)], [], 170, S), [[90, 130]])
+        self.assertEqual(reread.due([e(100, 120)], [[90, 130]], 170, S), [])
+        self.assertEqual(reread.due([e(100, 120), e(150, None)], [], 170, S), [])  # someone still there may be the same
+        self.assertEqual(reread.due([e(100, 120), e(150, None)], [], 170 + S["reread_wait_seconds"], S), [[90, 130]])
+        self.assertEqual(reread.due([e(100, 120), e(125, 200)], [[90, 130]], 300, S), [[90, 210]])  # longer: read again whole
+
+    def test_what_was_read_before_is_kept(self):
+        now = time.time()
+        at = lambda t, *P: {**(e := event("front", P)), "id": str(t), "start_time": now + t, "end_time": now + t + P[-1][0], "data": {**e["data"], "path_data": [[p, now + t + k] for p, k in e["data"]["path_data"]]}}
+        with tempfile.TemporaryDirectory() as out:
+            one, two, next_ = (at(t, (0, 15.2, 7), (2, 17.5, 6.9)) for t in (-5000, -1000, -990))
+            state = reread.again(G, ([], [], []), [now - 5010, now - 4980], [one], {}, out)
+            state = reread.again(G, state, [now - 1010, now - 980], [two], {}, out)
+            self.assertEqual([len(k) for k in state], [2, 2, 2])
+            reread.write(G, out, *state)
+            state = reread.again(G, reread.kept(out), [now - 1010, now - 970], [two, next_], {}, out)  # the same, read longer
+            self.assertEqual([len(v["tracks"]) for v in state[1]], [1, 2])
+            self.assertEqual((len(state[0]), len(state[2])), (3, 2))
 
 
 if __name__ == "__main__":

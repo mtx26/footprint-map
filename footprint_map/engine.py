@@ -626,9 +626,11 @@ def _drove_off(g, a, b, parked):
                for r in parked if r.get("gone"))
 
 
-def run(g, events, skip=(), parked=None, look=None):
+def run(g, events, skip=(), parked=None, look=None, apart=None):
+    """apart: two tracks more unlike than this (`look`) are never one person. Asked of every link, so not live."""
     T = absorb(tracks(events, g, skip, parked or ()), g)
-    C, cut = {(i, j): c for (i, j), c in candidates(T, g).items() if not _drove_off(g, T[i], T[j], parked or ())}, {}  # cut: the links taken away, from a track to the one that may go on from it
+    other = lambda a, b: apart is not None and (look(a["id"], b["id"]) or 0) > apart
+    C, cut = {(i, j): c for (i, j), c in candidates(T, g).items() if not _drove_off(g, T[i], T[j], parked or ()) and not other(T[i], T[j])}, {}  # cut: the links taken away, from a track to the one that may go on from it
     links = _told(T, C, chains(T, g, C), g, cut, look)
     doubt = set(cut), set(cut.values())  # they went on, as one of the people found after, or came from one lost before
     links = _alone(T, links, g, cut)
