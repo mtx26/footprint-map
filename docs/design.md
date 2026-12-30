@@ -56,7 +56,7 @@ flowchart LR
 | Join | Same camera: a track that starts near where another ended, shortly after, is the same person | Time and distance gate; best overall match when several fit | 30 s, 3 m |
 | Link | Other camera: possible if a walkable way fits the elapsed time | Shortest way on the ground grid; speed gate; best overall match | walk 1.3 m/s, never above 5 m/s, 120 s |
 | Doors | A person lost within reach of a door went in; one who appears at a door came out | Distance along the ground to each door | 3 m |
-| Visits | Tracks, estimated ways and doors of one person, from first to last sighting | — | end after 120 s unseen outdoors |
+| Visits | Tracks, estimated ways and doors of one person, from first to last sighting, standing still too: a path in Frigate grows only when someone moves, the boxes tell how long they stood | — | end after 120 s unseen outdoors |
 
 As built: `engine.py` (position, join, link, doors, visits, journal, the filter) and `watch.py` (live). Differences from the table above, found on real tracks:
 
