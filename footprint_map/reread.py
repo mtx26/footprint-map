@@ -2,7 +2,7 @@
 model, and a way decided knowing what comes next. What it finds has the shape of Frigate's own list, so doors, links and
 cars are told by the same engine. The journal goes in a folder of its own: that of `watch` is only read.
 
-Not the standard library alone: it needs `openvino`, `numpy` and `av`, and a model of the D-FINE family (Apache 2.0) that
+Not the standard library alone: it needs `onnxruntime` (or `onnxruntime-webgpu`, for a graphics chip), `numpy` and `av`, and a model of the D-FINE family (Apache 2.0) that
 gives `logits` and `pred_boxes`. Images are read in memory from Frigate, one after the other; none is written."""
 import io
 import json
@@ -65,27 +65,48 @@ def once(found):
     return out
 
 
+def look(frames, find, s, there=()):
+    """Who is in the images of a camera, [(time, [(score, box)])]: now and then first, then each image around whoever may be
+    there, as long as someone new is found. frames: [(time, image)]; find: who is in one; there: when Frigate saw someone
+    there, [(start, end)], read whole: who passes in two seconds can be missed between two looks."""
+    seen, times = {}, [t for t, _ in frames]
+    todo, last = {k for k, t in enumerate(times) if any(a - s["reread_around_seconds"] <= t <= b + s["reread_around_seconds"] for a, b in there)}, -math.inf
+    for k, t in enumerate(times):
+        if t - last >= s["reread_glance_seconds"] - .01 or k == len(times) - 1:
+            todo.add(k)
+            last = t
+    while todo:
+        for k in sorted(todo):
+            seen[k] = find(frames[k][1])
+        near = [times[k] for k in todo if any(score >= s["reread_glance_score"] for score, _ in seen[k])]
+        todo = {k for k, t in enumerate(times) if k not in seen and any(abs(t - n) <= s["reread_around_seconds"] + .01 for n in near)}
+    return [(times[k], seen[k]) for k in sorted(seen)]
+
+
 class People:
     """The people in an image, looked at in squares as high as it is, so that those far away stay large enough."""
     def __init__(self, model, s, threads=1):
         import numpy
-        import openvino
-        core = openvino.Core()
-        net = core.read_model(model)
+        import onnxruntime
+        have, options = onnxruntime.get_available_providers(), onnxruntime.SessionOptions()
+        options.intra_op_num_threads = threads
+        self.net = onnxruntime.InferenceSession(model, options, providers=[p for p in ("WebGpuExecutionProvider", "CPUExecutionProvider") if p in have])
+        self.names = self.net.get_inputs()[0].name, [o.name for o in self.net.get_outputs()]
         self.np, self.s, self.side, self.looks = numpy, s, 640, 0
         self.start()
-        net.reshape({net.inputs[0].any_name: [1, 3, self.side, self.side]})
-        self.net = core.compile_model(net, "CPU", {"INFERENCE_NUM_THREADS": threads})
 
     def start(self):
         """Another camera, or another time: what was seen before tells nothing."""
         self.before = {}
 
+    def small(self, frame):
+        """An image as high as the squares it is looked at in, in the two bytes a dot or less it is kept in meanwhile."""
+        return frame.reformat(width=max(self.side, round(frame.width * self.side / frame.height / 2) * 2), height=self.side, format="yuv420p")
+
     def __call__(self, frame):
         """[(score, [x1, y1, x2, y2])], in heights of the image."""
-        n = self.side
-        wide = max(n, round(frame.width * n / frame.height))
-        image = frame.reformat(width=wide, height=n, format="rgb24").to_ndarray()
+        n, wide = self.side, frame.width
+        image = frame.to_ndarray(format="rgb24")
         count, found = math.ceil(wide / n), []
         for i in range(count):
             left = round(i * (wide - n) / max(1, count - 1))
@@ -96,7 +117,8 @@ class People:
                 found += old[1]
                 continue
             self.looks += 1
-            told, here = self.net(self.np.ascontiguousarray(part.transpose(2, 0, 1)[None], self.np.float32) / 255), []
+            given = self.np.ascontiguousarray(part.transpose(2, 0, 1)[None], self.np.float32) / 255
+            told, here = dict(zip(self.names[1], self.net.run(None, {self.names[0]: given}))), []
             scores = 1 / (1 + self.np.exp(-told["logits"][0][:, 0]))  # the first class is a person
             for k in self.np.flatnonzero(scores >= self.s["reread_maybe"]):
                 x, y, w, h = map(float, told["pred_boxes"][0][k])
@@ -197,12 +219,17 @@ def run(g, frigate, state, out, model, since, until, skip=()):
     found, looked = [], 0
     for a, b in periods(heard, s):
         for camera in dict.fromkeys(c.get("frigate", c["id"]) for c in g.site["cameras"] if fitted(c)):
-            images, last, wide = [], -math.inf, 1
             find.start()
+            images, frames, last, wide = [], [], -math.inf, 1
+            there = [(e["start_time"], e["end_time"]) for e in heard if e["camera"] == camera]
             for t, frame in recorded(frigate, camera, a, b):
                 if t - last >= s["reread_every_seconds"] - .01:
                     last, wide = t, frame.width / frame.height
-                    images.append((t, find(frame)))
+                    if frames and t - frames[0][0] >= s["reread_block_seconds"]:  # not all kept in memory at once
+                        images += look(frames, find, s, there)
+                        frames = []
+                    frames.append((t, find.small(frame)))
+            images += look(frames, find, s, there)
             looked += len(images)
             found += as_events(camera, follow(images, s), wide)
         print(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(a)), f"{b - a:.0f} s read again, {looked} images so far, {find.looks} looks", flush=True)

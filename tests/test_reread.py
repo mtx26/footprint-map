@@ -36,6 +36,21 @@ class RereadTest(unittest.TestCase):
         (way,) = reread.follow(images(w), S)
         self.assertEqual((way[0][0], way[-1][0], len(way)), (2, 13.6, 22))
 
+    def test_every_image_is_read_only_around_someone(self):
+        looked = []
+
+        def find(k):
+            looked.append(k)
+            return [(.9, box(.5))] if 30 <= k <= 50 else []
+        got = reread.look([(k * .4, k) for k in range(101)], find, S)
+        self.assertEqual([t for t, _ in got], sorted(t for t, _ in got))
+        self.assertEqual(len(looked), len(set(looked)))
+        self.assertLessEqual(set(range(25, 56)), set(looked))  # all of them, and a little before and after
+        self.assertLess(len(looked), 45)
+        looked.clear()
+        reread.look([(k * .4, k) for k in range(101)], find, S, [(32, 34)])  # Frigate saw someone at the end too
+        self.assertLessEqual(set(range(75, 91)), set(looked))
+
     def test_two_people_far_apart_are_two(self):
         self.assertEqual(len(reread.follow(images(walk(.2, .6, range(30)), walk(1.2, 1.6, range(30))), S)), 2)
 

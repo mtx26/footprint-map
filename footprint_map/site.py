@@ -114,6 +114,10 @@ SETTINGS = {
     "journal_visits": 24,       # live map: how many past visits are given at once
     "reread_margin_seconds": 10,  # reread: the recordings are read from this long before Frigate found someone, to this long after
     "reread_every_seconds": 0.4,  # reread: an image this often
+    "reread_glance_seconds": 3.2,  # reread: a camera is first looked at this often, and where someone may be (`reread_glance_score`),
+    "reread_glance_score": 0.5,  # every image is, from `reread_around_seconds` before to as long after
+    "reread_around_seconds": 2,
+    "reread_block_seconds": 60,  # reread: this much of a recording is kept in memory at once, about 3 MB a second
     "reread_still_light": 12,   # reread: a part of the image where nothing changed since it was looked at is not looked at again:
     "reread_still_share": 0.002,  # no more of it than this got lighter or darker by more than that, out of 255
     "reread_sure": 0.65,        # reread: a person found with this score starts a way
