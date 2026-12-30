@@ -54,15 +54,19 @@ SETTINGS = {
     "car_width_m": 1.8,
     "car_height_m": 1.5,
     "car_moved_m": 1.0,         # a parked car has moved off once it is farther than this, and than its unsteady boxes made it jump, from where it stood, at each of three looks
+    "car_shake_seconds": 120,   # how long such a jump is remembered: someone who hides a car as they get in it must not hold it there
     "car_turn_m": 1.2,          # a moving car is turned the way it went over at least this distance
     "car_still_seconds": 10,    # a car that has not left a place for this long is parked there
     "car_clearer_px": 2,        # the place of a car found parked is taken again from an image its block fills this much better, each side of the box
     "car_same_m": 2.0,          # a car found this close to the middle of another one is that one: two cars do not stand in one another
+    "car_alike_share": 0.7,     # two boxes of a camera that have this much of them in common are of one parked car, whatever track they are on
+    "car_part_share": 0.8,      # a box in that of a parked car, smaller than this part of it, is what shows of it behind someone and does not move it,
+    "car_edge_share": 0.05,     # when a side or the bottom is still where it was, to this part of its width
     "car_solid_share": 0.1,     # nor in a solid thing of the plan (`closed`): what is seen as a car with more than this part of its body in one is that thing
     "car_speed_m_s": 8.0,       # and so is one found where a car just lost, that had not parked, could be at this speed
     "car_side_m": 0.4,          # live map: someone placed no deeper than this in a parked car is beside it, and is drawn there; deeper, they sit in it
     "car_lost_seconds": 15,     # a car lost while it moved, or before it stood still, leaves the map after this,
-    "car_unseen_seconds": 600,  # a parked one after this: at night a dark car is not always seen
+    "car_unseen_seconds": 43200,  # a parked one after this: at night a dark car can go unseen for hours, and one that leaves is seen to
     "car_lamps_share": 0.01,    # red over this part of the end of a parked car turned to the camera: its rear lamps, its nose is at the other end; under a tenth of it: its front
     "car_nose_times": 3,        # and the same answer from this many images, a minute apart, before the map shows the nose
     "car_gate_m": 4.0,          # past visits: a car first seen this close to a gate to a space marked away came in by it, last seen this close it left by it;
