@@ -437,6 +437,10 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False, parked=None):
     Where that ground ends is told by the camera: the limit gives way by what it may be off there (`place_doubt_deg`).
     By as much, a door in plain view that only their walk leads to must be within reach, to be gone through for sure.
 
+    Behind a fence lower than they are, people are often not told of: they are lost before it, next to another door. A door
+    or gate that way (`Ground.whole`, `door_behind_m`) is the likely one when their walk led to it, or came from it, more than
+    to the door in reach by more than two sightings can err.
+
     doubt: the visit was cut there, they most likely went on: only a door right in front of which they
     were seen for sure (`door_front_m`) is told.
 
@@ -491,6 +495,8 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False, parked=None):
         here = [d for d in doors((x, y)) if led is None or d["id"] in passed or d["door_m"] <= g.set["door_front_m"] or led.get(d["id"], math.inf) <= d["distance_m"] + g.set["sighting_noise_m"]]
     there = doors(spots[-1]) if len(spots) > 1 else []
     near = here or there
+    if near and not doubt and (behind := _behind_fence(g, points, direction, near[0]["id"], reach + off)):
+        return [{"door": behind["id"], "direction": direction, "time": t, "place": behind["to"], "indoors": behind["to"] in g.indoors, "home": behind["to"] in g.homes, "towards": False, "unseen": True}]
     if not near:  # no door: among what is parked, they came or left with it
         area = None if guessed or doubt else g.parked.get(g.at(x, y))
         if area and (parked is None or any(area == a for a, _ in _set_down(g, t, direction, parked, g.set["link_seconds"]))):
@@ -513,6 +519,30 @@ def _door(g, points, direction, rough={}, eye=None, doubt=False, parked=None):
         return []  # not in front of a door, or only walking past it
     return [{"door": near[0]["id"], "direction": direction, "time": t, "place": near[0]["to"], "indoors": near[0]["to"] in g.indoors, "home": home, "towards": towards,
              "unseen": near[0]["hidden"]}]  # unseen: no camera sees well the ground in front of it
+
+
+def _behind_fence(g, points, direction, door, reach):
+    """The door or gate whose way is hidden from the last sighting on (in), or up to the first (out), and that their walk
+    tells from `door`, the one in reach. The walk is over about a second, or since the sighting before when it is older."""
+    P = points if direction == "out" else points[::-1]
+    far = next((p for p in P if abs(p[0] - P[0][0]) >= 1), P[-1])
+    if far[1:] == P[0][1:]:
+        return None
+    most, kept = g.set["door_behind_m"], _kept(g, "behind")
+
+    def ways(p):
+        if (spot := tuple(p[1:])) not in kept:
+            kept[spot] = {d["id"]: d for d in g.lost(spot, most / g.set["max_speed_m_s"]) if d["to"]}
+        return kept[spot]
+    here, err = ways(P[0]), 2 * g.set["sighting_noise_m"]
+    # On ground where a camera sees them whole, nobody would have been missed: no more of it than for a door in reach.
+    behind = [d for i, d in here.items() if i != door and d["whole_m"] <= reach < d["distance_m"] and d["clear_m"] - d["whole_m"] > err]
+    if not behind:
+        return None
+    before = ways(far)
+    closer = lambda i: before.get(i, {"distance_m": most})["distance_m"] - here.get(i, {"distance_m": most})["distance_m"]
+    best = max(behind, key=lambda d: closer(d["id"]))
+    return best if closer(best["id"]) - closer(door) > err else None
 
 
 def visits(T, links, g, cut=(), doubt=((), ()), parked=None):

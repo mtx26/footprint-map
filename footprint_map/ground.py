@@ -314,6 +314,11 @@ class Ground:
             D.pop(goal, None)  # met but not reached within the limit
         return D, P
 
+    def whole(self, k):
+        """Whether a camera sees well, feet and all, a person standing on a cell. Behind a fence lower than they are, their
+        head alone shows: they are often not told of there."""
+        return self._kept(("whole", k), lambda: k in self.clear and any(c["id"] in self.seen[k] and not self.hides(c, *self.xy(k)) for c in self.site["cameras"]))
+
     def _between_cells(self, a, b):
         (x, y), (u, v) = self.xy(a), self.xy(b)
         n = max(1, int(math.hypot(u - x, v - y) / self.step * 4))
@@ -430,7 +435,7 @@ class Ground:
     def lost(self, a, seconds):
         """Doors and gates within reach of someone no longer seen, closest first. distance_m: along the ground, to
         the ground in front of the door (`passage_side_m` from it); door_m: straight to the door itself. clear_m: how
-        much of that way is on ground a camera sees well; hidden: none sees well the ground in front of the door."""
+        much of that way is on ground a camera sees well; whole_m: and sees the feet on; hidden: none sees well the ground in front of the door."""
         x, y = a
         a = self.free(*a)
         if a is None:
@@ -441,10 +446,11 @@ class Ground:
             d = [D[self.at(*q)] for q in p["sides"] if q and self.at(*q) in D]
             if d:
                 k = front = min((self.at(*q) for q in p["sides"] if q and self.at(*q) in D), key=D.get)
-                clear = 0
+                clear = whole = 0
                 while back[k] is not None:
                     clear += (D[k] - D[back[k]]) * (k in self.clear)
+                    whole += (D[k] - D[back[k]]) * self.whole(k)
                     k = back[k]
                 out.append({"id": p["id"], "name": p["name"], "to": next((z for z in p["joins"] if z != self.zone.get(a)), None),
-                            "distance_m": round(min(d), 1), "door_m": round(math.hypot(x - p["x"], y - p["y"]), 1), "clear_m": round(clear, 1), "hidden": front not in self.clear, "duration_s": round(min(d) / self.set["walk_speed_m_s"]), "seen_by": p["seen_by"]})
+                            "distance_m": round(min(d), 1), "door_m": round(math.hypot(x - p["x"], y - p["y"]), 1), "clear_m": round(clear, 1), "whole_m": round(whole, 1), "hidden": front not in self.clear, "duration_s": round(min(d) / self.set["walk_speed_m_s"]), "seen_by": p["seen_by"]})
         return sorted(out, key=lambda p: p["distance_m"])
