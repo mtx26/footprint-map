@@ -698,8 +698,8 @@ const left = () => only === "cars" ? moreCars : more; // whether older ones are 
 const ofCar = v => ({ in: t("Car, came in", "Voiture, arrivée"), out: t("Car, left", "Voiture, départ"), by: t("Car, in and out", "Voiture, aller-retour") })[v.car.kind];
 const who = v => v.car ? ofCar(v) + (v.car.people.length ? t(", with ", ", avec ") + v.car.people.map(name => name || t("someone", "quelqu'un")).join(", ") : "") : someone(v);
 function subject(s) { // the people: as many as were there at once, a person can be found again as another visit
-  const seen = s.of.filter(v => !v.car), cars = s.of.filter(v => v.car), n = Math.max(0, ...seen.map(v => seen.filter(o => o === v || o.start <= v.start && o.end > v.start).length));
-  return [...(cars.length > 1 ? [t(`${cars.length} cars`, `${cars.length} voitures`)] : cars.map(who)), ...(n > 1 ? [t(`${n} people`, `${n} personnes`)] : n ? [seen.find(v => v.name)?.name || (s.of.length > 1 ? t("1 person", "1 personne") : someone(seen[0]))] : [])].join(", ");
+  const seen = s.of.filter(v => !v.car), cars = s.of.filter(v => v.car), n = Math.max(0, ...seen.map(v => seen.filter(o => o === v || o.start <= v.start && o.end > v.start).length)), aboard = cars.length === 1 ? cars[0].car.people.length : 0; // told with their car already
+  return [...(cars.length > 1 ? [t(`${cars.length} cars`, `${cars.length} voitures`)] : cars.map(who)), ...(n <= aboard ? [] : n > 1 ? [t(`${n} people`, `${n} personnes`)] : n ? [seen.find(v => v.name)?.name || (s.of.length > 1 ? t("1 person", "1 personne") : someone(seen[0]))] : [])].join(", ");
 }
 function park(all) { // takes what is told of the cars: whether one more came or left
   let one = false;
@@ -853,7 +853,7 @@ function carsOf(from, to) { // the cars there during a visit, parked or on their
   const by = {};
   for (const r of garage.values()) if (r.start <= to && (r.end ?? Infinity) >= from) (by[r.id] ??= []).push(r);
   return Object.values(by).map(of => {
-    const o = vehicle($("again")); coloured(o, of.find(r => r.colour)?.colour);
+    const o = vehicle($("again")); coloured(o, of.find(r => r.colour)?.colour); o.label = el("text", { y: -20 }, o.g);
     for (const r of of) if (r.path && r.nose_deg != null) { let nose = r.nose_deg; r.noses = r.path.map(q => q[3]).reverse().map(a => nose = Math.cos((a - nose) * Math.PI / 180) < 0 ? a + 180 : a).reverse() } // known at the end of its way: followed back from there
     return { o, of };
   });
@@ -867,6 +867,7 @@ function drawReplay(dt) { // one clock for all: each is there from their first m
   for (const { o, of } of r.cars) {
     const c = of.find(c => c.path && r.T >= c.start && r.T <= c.end) || of.find(c => !c.path && r.T >= c.start && r.T <= (c.end ?? Infinity));
     o.g.style.display = c ? "" : "none"; if (!c) continue;
+    o.label.textContent = (c.path && c.people || []).map(name => someone({ name })).join(", "); put(o.label, "transform", `scale(${(1 / scale(view)).toFixed(4)})`);
     const at = carNow({ path: [], ...c }, r.T), n = c.noses ? c.path.findIndex(q => q[0] > r.T) : -1;
     stood(o, ...at, n < 0 ? c.nose_deg : c.noses[n]);
   }

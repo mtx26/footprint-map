@@ -291,6 +291,15 @@ class EngineTest(unittest.TestCase):
         self.assertEqual([(d["door"], d["direction"], d.get("vehicle")) for d in v["doors"]], [("front-door", "out", None), ("cars", "in", True)])
         self.assertIn("left by Cars", engine.journal(r["visits"], g)[0])
 
+    def test_who_was_lost_beside_a_car_that_left_is_not_the_one_found_after(self):
+        walks = [event("front", [(0, 15.2, 7), (2, 17.5, 6.9), (4, 19.6, 7.3)]), event("front", [(60, 17.5, 6.9), (62, 15.2, 7)])]
+        car = {"x": 20.5, "y": 6, "axis_deg": 0, "start": -600, "end": 40}
+        visits = lambda *parked: len(engine.run(G, copy.deepcopy(walks), (), parked)["visits"])
+        self.assertEqual(visits({**car, "gone": 50}), 2)
+        self.assertEqual(visits({**car, "gone": 65}), 1)  # found before the car was out: they stood behind it
+        self.assertEqual(visits(car), 1)  # it only moved on the site
+        self.assertEqual(visits({**car, "x": 26, "gone": 50}), 1)  # another car
+
     def test_the_cars_that_stood_there_tell_who_came_or_left_with_them(self):
         s = copy.deepcopy(SITE)
         s["elements"].append({"id": "cars", "name": "Cars", "does": "movable", "look": "gravel", "shape": {"form": "rectangle", "x": 18, "y": 5.5, "length_m": 1, "width_m": 1, "angle_deg": 0}})

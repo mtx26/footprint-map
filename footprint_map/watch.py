@@ -464,24 +464,33 @@ def _key(m):
     return m["id"] if "legs" in m else f"{m['kind']} {m['id']} {m['start']}"
 
 
+def _beside(g, v, r, seen=False):
+    """Whether a visit began beside a car that had just stopped, or ended beside one that then left; `seen`: by where they
+    were seen alone, not by what the journal says of the area."""
+    s = g.set
+    first, last, car = v["legs"][0]["points"][0], v["legs"][-1]["points"][-1], r["path"][0][1:]
+    near = lambda p, x, y, axis: carlib.apart({"home": None, "x": x, "y": y, "axis_deg": axis}, *p[1:3], [s[k] for k in ("car_length_m", "car_width_m")]) <= s["vehicle_reach_m"]
+    told = lambda way: not seen and any(d.get("vehicle") and d["direction"] == way for d in v["doors"])  # the journal already says they came or went among the cars
+    return (r["kind"] == "in" and 0 <= v["start"] - r["end"] <= s["scene_seconds"] and (told("out") or near(first, r["x"], r["y"], r["axis_deg"]))
+            or r["kind"] == "out" and 0 <= r["start"] - v["end"] <= s["link_seconds"] and (told("in") or near(last, *car)))
+
+
+def driving(g, V, r):
+    """The names of those in a car that left (None: not known): who was lost beside it (`engine`), else as it was told live."""
+    return [v["name"] for v in V if r["kind"] == "out" and _beside(g, v, r, seen=True)] or r["people"]
+
+
 def scenes(g, V, runs):
     """What is played again together: the visits and the passages of cars (`runs`) that were there at the same time, and
     who was beside a car just after it stopped or before it left. That is where they were, not proof of who was in it.
     Gives, for the key of each, the key and the start of the first of its scene."""
     s, S = g.set, []
 
-    def beside(v, r):
-        first, last, car = v["legs"][0]["points"][0], v["legs"][-1]["points"][-1], r["path"][0][1:]
-        near = lambda p, x, y, axis: carlib.apart({"home": None, "x": x, "y": y, "axis_deg": axis}, *p[1:3], [s[k] for k in ("car_length_m", "car_width_m")]) <= s["vehicle_reach_m"]
-        told = lambda way: any(d.get("vehicle") and d["direction"] == way for d in v["doors"])  # the journal already says they came or went among the cars
-        return (r["kind"] == "in" and 0 <= v["start"] - r["end"] <= s["scene_seconds"] and (told("out") or near(first, r["x"], r["y"], r["axis_deg"]))
-                or r["kind"] == "out" and 0 <= r["start"] - v["end"] <= s["scene_seconds"] and (told("in") or near(last, *car)))
-
     def together(a, b):
-        return a["start"] <= b["end"] and b["start"] <= a["end"] or any("legs" in v and "path" in r and beside(v, r) for v, r in ((a, b), (b, a)))
+        return a["start"] <= b["end"] and b["start"] <= a["end"] or any("legs" in v and "path" in r and _beside(g, v, r) for v, r in ((a, b), (b, a)))
     for m in sorted([*V, *runs], key=lambda m: m["start"]):
         start, end, of = m["start"], m["end"], [m]
-        for old in [q for q in S[-50:] if q[1] >= m["start"] - s["scene_seconds"] and any(together(m, o) for o in q[2])]:
+        for old in [q for q in S[-50:] if q[1] >= m["start"] - s["link_seconds"] and any(together(m, o) for o in q[2])]:
             a, b = min(start, old[0]), max(end, old[1])
             if b - a <= max(s["scene_max_seconds"], end - start, old[1] - old[0]):
                 S.remove(old)
@@ -528,7 +537,7 @@ def visits(g, out, before=math.inf):
     scene, of = scenes(g, V, runs), {}
     for m in [*V, *runs]:
         of.setdefault(scene[_key(m)][0], []).append(m)
-    V = [v for v in V if v["start"] < before]
+    everyone, V = V, [v for v in V if v["start"] < before]
     V.sort(key=lambda v: -v["start"])
     most = g.set["journal_visits"]
     while most < len(V) and scene[V[most]["id"]] in {scene[v["id"]] for v in V[:most]}:
@@ -545,7 +554,7 @@ def visits(g, out, before=math.inf):
     more = len(V) > len(told)
     since = min((scene[v["id"]][1] for v in told), default=before) if more else -math.inf  # a car that came in just before is with who got out of it
     cars, older = carlib.past(g, out, since, before, now)
-    cars = [{**r, "scene": scene[_key(r)][0]} if r.get("path") else r for r in cars]
+    cars = [{**r, "scene": scene[_key(r)][0], "people": driving(g, everyone, r)} if r.get("path") else r for r in cars]
     return {"visits": told, "more": more, "cars": cars, "more_cars": older, "clips": {k: clips(g, of[k]) for k in {m["scene"] for m in [*told, *cars] if "scene" in m}}}
 
 

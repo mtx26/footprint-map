@@ -371,6 +371,14 @@ class WatchTest(unittest.TestCase):
         said = [{"door": "cars", "direction": "in", "vehicle": True}]
         self.assertEqual(self.together([self.visit("p", 250, 280, last=away, doors=said)], [left]), [["out", "p"]])  # the journal already says they went among the cars
 
+    def test_a_car_that_left_tells_who_was_lost_beside_it(self):
+        left = self.run_of("out", 300, 308)
+        ada = {**self.visit("ada", 240, 262, last=(20.5, 7.5)), "name": "Ada"}  # 38 s before: getting in takes time
+        self.assertEqual(self.together([ada], [left]), [["ada", "out"]])
+        V = [ada, self.visit("by", 240, 262), self.visit("again", 340, 350)]
+        self.assertEqual(watch.driving(G, V, left), ["Ada"])
+        self.assertEqual(watch.driving(G, V[1:], {**left, "people": [None]}), [None])  # as it was told live
+
     def test_a_scene_is_not_an_hour_long(self):
         V = [self.visit(f"v{n:02}", 50 * n, 50 * n + 60) for n in range(60)]
         self.assertTrue(all(len(s) <= 12 for s in self.together(V, [])))

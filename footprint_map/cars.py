@@ -624,7 +624,8 @@ def known(g, out, now):
     R += [{"kind": "parked", "id": c["id"], "end": c["way"][0][0] if c["way"] else None if now - c["last_seen"] <= g.set["car_unseen_seconds"] else c["last_seen"], "colour": c["colour"], **c["stay"]} for c in kept(out) if c.get("stay")]
     colours = {r["id"]: r["colour"] for r in R if r["colour"]}
     ends = {(r["id"], r["start"]): r["nose_deg"] for r in R if r["kind"] == "parked"}  # and the nose read once it was parked, that it came with
-    return list({(r["id"], r["kind"], r["start"]): {**r, "colour": r["colour"] or colours.get(r["id"]), "nose_deg": r["nose_deg"] if r["nose_deg"] is not None else ends.get((r["id"], r["end"]))} for r in R}.values())  # stopped before it was noted, one is written twice
+    left = {(r["id"], r["start"]): r["end"] for r in R if r["kind"] == "out"}  # when the car that stood there was out
+    return list({(r["id"], r["kind"], r["start"]): {**r, **({"gone": left[r["id"], r["end"]]} if r["kind"] == "parked" and (r["id"], r["end"]) in left else {}), "colour": r["colour"] or colours.get(r["id"]), "nose_deg": r["nose_deg"] if r["nose_deg"] is not None else ends.get((r["id"], r["end"]))} for r in R}.values())  # stopped before it was noted, one is written twice
 
 
 def past(g, out, since, before, now):
