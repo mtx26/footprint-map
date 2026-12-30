@@ -90,8 +90,8 @@ def look(frames, find, s, there=(), second=None):
     for k in sorted(seen) if second else ():
         around = [box for t, box in near if abs(times[k] - t) <= s["reread_around_seconds"] + .01]
         if around and best[k] < s["reread_glance_score"]:
-            # Added to the first, never enough by itself to take a thing that does not move for a person (`follow`): a statue looks like one.
-            more = [(min(score, s["reread_still_score"] - .01), box, False) for score, box in second(frames[k][1], around)]
+            # It goes on with a way, and never starts one: alone, it takes a statue for a person, and one person for two.
+            more = [(min(score, s["reread_sure"] - .01), box, False) for score, box in second(frames[k][1], around)]
             seen[k] = once(more + [(score, box, False) for score, box in seen[k]])
     return [(times[k], seen[k]) for k in sorted(seen)]
 
