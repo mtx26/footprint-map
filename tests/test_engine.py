@@ -334,6 +334,32 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(begin([(0, 17.6, 6.8), (1, 18.4, 6.6), (2, 19.2, 6.4)]), ["front-door"])
         self.assertEqual(begin([(0, 17.6, 6.8), (1, 16.8, 7.0), (2, 16.0, 7.2)]), [])  # first seen walking to it: they came from elsewhere
 
+    def test_a_way_out_hidden_by_a_fence_is_told_apart_from_the_door_close_by(self):
+        """A fence lower than people hides the way to a side gate: they are lost, and found, beside the front door."""
+        s = copy.deepcopy(HOME)
+        next(p for p in s["spaces"] if p["id"] == "street")["away"] = True
+        next(o for o in s["openings"] if o["id"] == "gate")["x"] = 4
+        s["openings"].append({"id": "side-gate", "name": "Side gate", "x": 21, "y": 4, "width_m": 1})
+        fence = {"id": "low", "name": "Low fence", "does": "line", "look": "wood", "height_m": 1.5, "shape": {"form": "points", "points": [[16.6, 6.2], [23, 5.4]]}}
+        s["elements"].append(fence)
+        g = Ground(s)
+        self.assertEqual(g.problems, [])
+        told = lambda g, walk, way: [(d["door"], d["towards"]) for d in engine.run(g, [event("front", walk)])["visits"][0]["doors"] if d["direction"] == way]
+        leaving = [(0, 15.4, 6.9), (.4, 16.0, 6.2), (.8, 16.6, 5.5)]  # tracked for less than a second
+        back = lambda walk: [(1 - t, x, y) for t, x, y in reversed(walk)]
+        self.assertEqual(told(g, leaving, "in"), [("side-gate", False)])  # likely, never sure: nobody was seen at it
+        self.assertEqual(told(g, back(leaving), "out"), [("side-gate", False)])
+        # Lost a while on the way, then seen once more: what they did meanwhile still tells.
+        self.assertEqual(told(g, [(0, 15.4, 6.9), (9, 16.6, 5.5)], "in"), [("side-gate", False)])
+        # The other way round: who really goes in by the door close by, or comes out of it, along the same way.
+        self.assertEqual([d for d, _ in told(g, back(leaving), "in")], ["front-door"])
+        self.assertEqual([d for d, _ in told(g, leaving, "out")], ["front-door"])
+        # Standing there, nothing tells: the door in reach, as before.
+        self.assertEqual([d for d, _ in told(g, [(0, 16.6, 5.8), (1, 16.6, 5.8)], "in")], ["front-door"])
+        # With no fence they would have been seen going to the gate.
+        s["elements"].remove(fence)
+        self.assertNotIn("side-gate", [d for d, _ in told(Ground(s), leaving, "in")])
+
     def test_who_comes_out_of_a_home_is_not_the_one_lost_elsewhere(self):
         lost = event("front", [(0, 22, 5.5), (2, 23, 5.5)], id="a")  # lost in the garden, far from any door
         out = event("front", [(30, 15.2, 7.6), (31, 16.0, 6.9), (32, 16.8, 6.2)], id="b")  # half a minute later, someone walks out of the home
