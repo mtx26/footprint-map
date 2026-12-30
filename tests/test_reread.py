@@ -53,6 +53,13 @@ class RereadTest(unittest.TestCase):
         reread.look([(k * .4, k) for k in range(101)], find, S, [(32, 34)])  # Frigate saw someone at the end too
         self.assertLessEqual(set(range(75, 91)), set(looked))
 
+    def test_a_second_opinion_is_asked_only_where_the_first_is_not_sure(self):
+        score = lambda k: .9 if k in (30, 33) else .4 if k == 31 else 0
+        asked = []
+        got = reread.look([(k * .4, k) for k in range(60)], lambda k: [(score(k), "one")] if score(k) else [], S, [(0, 24)], lambda k: asked.append(k) or [(.9, "two")])
+        self.assertEqual(asked, [25, 26, 27, 28, 29, 31, 32, 34, 35, 36, 37, 38])
+        self.assertEqual([who for _, ((_, who),) in got[30:34]], ["one", "two", "two", "one"])
+
     def test_two_people_far_apart_are_two(self):
         self.assertEqual(len(reread.follow(images(walk(.2, .6, range(30)), walk(1.2, 1.6, range(30))), S)), 2)
 

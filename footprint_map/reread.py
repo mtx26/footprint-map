@@ -5,10 +5,12 @@ cars are told by the same engine. The journal goes in a folder of its own: that 
 Not the standard library alone: it needs `onnxruntime` (or `onnxruntime-webgpu`, for a graphics chip), `numpy` and `av`, and a model of the D-FINE family (Apache 2.0) that
 gives `logits` and `pred_boxes`; and `Pillow` with a model that turns the image of a person into a vector, when how they
 look is compared (`--look`). Images are read in memory from Frigate, one after the other; none is written, nor any vector."""
+import http.client
 import io
 import json
 import math
 import os
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -66,10 +68,11 @@ def once(found):
     return out
 
 
-def look(frames, find, s, there=()):
+def look(frames, find, s, there=(), second=None):
     """Who is in the images of a camera, [(time, [(score, box)])]: now and then first, then each image around whoever may be
     there, as long as someone new is found. frames: [(time, image)]; find: who is in one; there: when Frigate saw someone
-    there, [(start, end)], read whole: who passes in two seconds can be missed between two looks."""
+    there, [(start, end)], read whole: who passes in two seconds can be missed between two looks. second: who is asked again,
+    slower and better than `find`, where someone is near and nobody is told for sure."""
     seen, times = {}, [t for t, _ in frames]
     todo, last = {k for k, t in enumerate(times) if any(a - s["reread_around_seconds"] <= t <= b + s["reread_around_seconds"] for a, b in there)}, -math.inf
     for k, t in enumerate(times):
@@ -81,7 +84,17 @@ def look(frames, find, s, there=()):
             seen[k] = find(frames[k][1])
         near = [times[k] for k in todo if any(score >= s["reread_glance_score"] for score, _ in seen[k])]
         todo = {k for k, t in enumerate(times) if k not in seen and any(abs(t - n) <= s["reread_around_seconds"] + .01 for n in near)}
+    best = {k: max((score for score, _ in found), default=0) for k, found in seen.items()}
+    near = [times[k] for k in best if best[k] >= s["reread_glance_score"]]
+    for k in sorted(seen) if second else ():
+        if best[k] < s["reread_second_score"] and any(abs(times[k] - n) <= s["reread_around_seconds"] + .01 for n in near):
+            seen[k] = second(frames[k][1])
     return [(times[k], seen[k]) for k in sorted(seen)]
+
+
+def _stuck():
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), "the model does not answer: stopping", flush=True)
+    os._exit(1)
 
 
 class People:
@@ -119,7 +132,13 @@ class People:
                 continue
             self.looks += 1
             given = self.np.ascontiguousarray(part.transpose(2, 0, 1)[None], self.np.float32) / 255
-            told, here = dict(zip(self.names[1], self.net.run(None, {self.names[0]: given}))), []
+            stuck = threading.Timer(self.s["reread_stuck_seconds"], _stuck)  # a chip that hangs never answers: nothing else ends it
+            stuck.daemon = True
+            stuck.start()
+            try:
+                told, here = dict(zip(self.names[1], self.net.run(None, {self.names[0]: given}))), []
+            finally:
+                stuck.cancel()
             scores = 1 / (1 + self.np.exp(-told["logits"][0][:, 0]))  # the first class is a person
             for k in self.np.flatnonzero(scores >= self.s["reread_maybe"]):
                 x, y, w, h = map(float, told["pred_boxes"][0][k])
@@ -285,18 +304,17 @@ def named(found, events, s):
     return [{**f, "sub_label": next(iter(names[k]))} if len(names.get(k, ())) == 1 else f for k, f in enumerate(found)]
 
 
-def passage(g, frigate, heard, a, b, find, wear=None):
-    """The people of all the cameras between two times: what Frigate would have listed, and how each looks {id: vector}.
-    find: who looks for people (`People`), by the name of a camera, or under None for the others."""
+def passage(g, frigate, heard, a, b, people, second=None, wear=None):
+    """The people of all the cameras between two times: what Frigate would have listed, and how each looks {id: vector}."""
     s, found, looked = g.set, [], {}
     for camera in dict.fromkeys(c.get("frigate", c["id"]) for c in g.site["cameras"] if fitted(c)):
-        people = find.get(camera) or find[None]
-        people.start()
+        for who in filter(None, (people, second)):
+            who.start()
         images, looks, frames, last, wide = [], {}, [], -math.inf, 1
         there = [(e["start_time"], e["end_time"]) for e in heard if e["camera"] == camera]
 
         def read():
-            seen = look(frames, people, s, there)
+            seen = look(frames, people, s, there, second)
             images.extend(seen)
             if wear:
                 looks.update(worn(frames, seen, wear, s))
@@ -370,15 +388,15 @@ def again(g, before, span, new, looked, state, skip=()):
     return [f for f in found if f["start_time"] > old], V, sorted([p for p in spans if p[1] > old and not (a <= p[0] and p[1] <= b)] + [span])
 
 
-def run(g, frigate, state, out, models, since=None, until=None, skip=(), looks=None):
+def run(g, frigate, state, out, model, since=None, until=None, skip=(), second=None, looks=None):
     """The journal of the people between two times, read again; without `until`, of each passage once it is over, for ever.
-    models: the file that finds people, by the name of a camera, or under None for the others; looks: the one that compares them."""
+    The files of the models: model finds people, second is asked where that one is not sure, looks compares them."""
     s = g.set
     if os.path.realpath(state) == os.path.realpath(out):
         raise ValueError("the journal read again goes in a folder of its own")
     os.makedirs(out, exist_ok=True)
-    nets = {m: People(m, s) for m in set(models.values())}
-    find, wear, looked, now = {c: nets[m] for c, m in models.items()}, Wear(looks, s) if looks else None, {}, kept(out)
+    people, second, wear = People(model, s), second and People(second, s), looks and Wear(looks, s)
+    looked, now = {}, kept(out)
     while True:
         try:
             t = until or time.time()
@@ -386,12 +404,12 @@ def run(g, frigate, state, out, models, since=None, until=None, skip=(), looks=N
             for a, b in periods([e for e in heard if e.get("end_time")], s) if until else due(heard, now[2], t, s):
                 start = time.monotonic()
                 there = [e for e in heard if e.get("end_time")]
-                new, how = passage(g, frigate, there, a, b, find, wear)
+                new, how = passage(g, frigate, there, a, b, people, second, wear)
                 looked = {**{f["id"]: looked[f["id"]] for f in now[0] if f["id"] in looked and f["end_time"] > a - s["window_seconds"]}, **how}
                 now = again(g, now, [a, b], named(new, there, s), looked, state, skip)
                 write(g, out, *now)
-                print(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(a)), f"{b - a:.0f} s read again in {time.monotonic() - start:.0f} s, {len(new)} ways", flush=True)
-        except Exception as e:  # Frigate restarting must not stop it
+                print(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(a)), f"{b - a:.0f} s read again in {time.monotonic() - start:.0f} s, {len(new)} ways; {people.looks} looks so far, {second.looks if second else 0} second ones, {wear.looks if wear else 0} to compare", flush=True)
+        except (OSError, ValueError, http.client.HTTPException) as e:  # Frigate restarting must not stop it; a graphics chip that failed does: started again, it is asked anew
             if until:
                 raise
             print(time.strftime("%Y-%m-%d %H:%M:%S"), "not read again:", e, flush=True)

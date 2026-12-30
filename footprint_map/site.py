@@ -117,6 +117,7 @@ SETTINGS = {
     "reread_glance_seconds": 3.2,  # reread: a camera is first looked at this often, and where someone may be (`reread_glance_score`),
     "reread_glance_score": 0.5,  # every image is, from `reread_around_seconds` before to as long after
     "reread_around_seconds": 2,
+    "reread_second_score": 0.8,  # reread, with a second model: it is asked again of the images around someone where nobody reaches this score
     "reread_block_seconds": 60,  # reread: this much of a recording is kept in memory at once, about 3 MB a second
     "reread_still_light": 12,   # reread: a part of the image where nothing changed since it was looked at is not looked at again:
     "reread_still_share": 0.002,  # no more of it than this got lighter or darker by more than that, out of 255
@@ -136,6 +137,7 @@ SETTINGS = {
     "reread_settle_seconds": 30,  # reread, for ever: a period is read this long after it ended, the recording being whole,
     "reread_wait_seconds": 600,  # someone still there making it wait this long at most
     "reread_poll_seconds": 20,  # and Frigate is asked this often
+    "reread_stuck_seconds": 120,  # reread: a model that does not answer for this long has hung, with its graphics chip: the program stops, to be started again
     "scene_seconds": 30,        # past visits: someone first seen beside a car (`vehicle_reach_m`) this long after it stopped is shown with it, and came with it, or last seen there this long before it left, left with it, whatever door is there
     "scene_max_seconds": 600,   # and those there at the same time make one scene, unless it would last longer than this: then several, each still showing all who were there
     "journal_seconds": 2,       # live map: and the answer waits no longer than this for their drawing; the page asks for the rest. Above 0, and well under the 10 s after which Home Assistant gives up

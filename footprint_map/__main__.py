@@ -27,11 +27,12 @@
   python -m footprint_map rehearse SITE.json EVENTS.json FOLDER [--skip=NAME] [--boxes=FILE]
                                                   the export, look by look, as if it happened now: writes in the folder
                                                   what `watch` would have written, and what the map would have shown
-  python -m footprint_map reread SITE.json FRIGATE_URL WATCH_FOLDER FOLDER --model=[CAMERA:]FILE [--look=FILE] [--since=TIME --until=TIME] [--skip=NAME]
+  python -m footprint_map reread SITE.json FRIGATE_URL WATCH_FOLDER FOLDER --model=FILE [--second=FILE] [--look=FILE] [--since=TIME --until=TIME] [--skip=NAME]
                                                   reads the recordings again around who Frigate found, between two times
                                                   (seconds since 1970) or, without them, after each passage, for ever;
                                                   writes in FOLDER the journal it gives; that of `watch` is only read;
-                                                  --model finds the people, and can be told apart for a camera of Frigate;
+                                                  --model finds the people; --second, slower and better, is
+                                                  asked where that one is not sure;
                                                   --look compares how they look
   python -m footprint_map quality FOLDER [SITE.json]
                                                   how good the live map was, judged afterwards: how far each dot was
@@ -83,16 +84,10 @@ def main(argv):
         return 0
     if argv[:1] == ["reread"]:
         from . import reread  # not the standard library alone: only for who asks
-        told = dict(a[2:].split("=", 1) for a in argv if a.startswith(("--look=", "--since=", "--until=")))
-        g = Ground(sitefile.load(argv[1])) if len(argv) > 1 else None
-        names = {c.get("frigate", c["id"]) for c in g.site["cameras"]} if g else ()
-        models = {}
-        for m in (a[8:] for a in argv if a.startswith("--model=")):
-            camera, _, file = m.partition(":")
-            models.update({camera: file} if camera in names else {None: m})
+        told = dict(a[2:].split("=", 1) for a in argv if a.startswith(("--model=", "--second=", "--look=", "--since=", "--until=")))
         argv = [a for a in argv if not a.startswith("--")]
-        if len(argv) == 5 and None in models and ("since" in told) == ("until" in told):
-            reread.run(g, *argv[2:], models, *(float(told[k]) if k in told else None for k in ("since", "until")), skip, told.get("look"))
+        if len(argv) == 5 and "model" in told and ("since" in told) == ("until" in told):
+            reread.run(Ground(sitefile.load(argv[1])), *argv[2:], told["model"], *(float(told[k]) if k in told else None for k in ("since", "until")), skip, told.get("second"), told.get("look"))
             return 0
     if len(argv) in (2, 3) and argv[0] == "quality":
         print(watch.report(watch.quality(argv[1], *([Ground(sitefile.load(argv[2])).set] if len(argv) == 3 else []))))
