@@ -87,7 +87,7 @@ def main(argv):
         look = None
         if model:
             from .look import Look  # not the standard library alone: only for who asks
-            look = Look(argv[2], model[0], g.set["look_again_seconds"])
+            look = Look(argv[2], model[0], g.set)
         watch.run(g, argv[2], argv[3], skip, listen and (listen[0][0] or "127.0.0.1", int(listen[0][2])), names, cars, look, picture[0] if picture else None)
         return 0
     print(__doc__)

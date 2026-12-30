@@ -37,6 +37,16 @@ SETTINGS = {
     "same_place_share": 0.03,   # two tracks of one camera placed at the same moments farther apart than this share of the image width are two people
     "look_margin": 0.2,         # with a model to compare how people look (`look.py`): two people together are told apart when one way to pair them is this much more alike than the other (0 the same, 1 nothing in common),
     "look_margin_cameras": 0.3,  # and from one camera to another, whose light and side differ, this much
+    "cross_margin": 0.1,        # two people who passed one another: their tracks were exchanged when each is this much more like themselves with what follows swapped,
+    "cross_apart": 0.55,        # and the two this unlike each other (0 the same, 1 nothing in common): less, they may be one person followed twice,
+    "cross_images": 2,          # on this many images of each at least, before and after,
+    "cross_most_images": 5,     # and the closest ones to the crossing, this many at most,
+    "cross_odd_share": 0.2,     # of which this share at most says the contrary,
+    "cross_seconds": 10,        # taken this soon before and after it,
+    "cross_hidden_share": 0.5,   # with no more than this part of the person behind another one,
+    "cross_name_seconds": 3,    # a name Frigate gives this soon after the exchange may have been read before it: it is nobody's,
+    "cross_look_seconds": 0.45,  # live: a camera where someone is followed is looked at this often,
+    "cross_box_seconds": 30,    # and a person where Frigate placed them last, told no longer ago than this: it tells little of who stands still
     "look_again_seconds": 10,   # live: the image of a person still tracked gets better: it is read again after this long, and so is one that was missing
     "overlap_seconds": 6,       # a track may start this long before the one it continues ends: Frigate keeps a lost track 5 s
     "overlap_distance_m": 6.0,  # two cameras seeing one person at once can disagree by this much
@@ -68,6 +78,7 @@ SETTINGS = {
     "car_lost_seconds": 15,     # a car lost while it moved, or before it stood still, leaves the map after this,
     "car_unseen_seconds": 43200,  # a parked one after this: at night a dark car can go unseen for hours, and one that leaves is seen to
     "car_lamps_share": 0.01,    # red over this part of the end of a parked car turned to the camera: its rear lamps, its nose is at the other end; under a tenth of it: its front
+    "car_colour_times": 3,      # the colour of a parked car is the middle one of this many images, a minute apart, with nobody in them
     "car_nose_times": 3,        # and the same answer from this many images, a minute apart, before the map shows the nose
     "car_gate_m": 4.0,          # past visits: a car first seen this close to a gate to a space marked away came in by it, last seen this close it left by it;
     "car_passage_m": 3.0,       # it goes this far at least: below, a parked car whose box changes did not move;

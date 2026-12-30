@@ -1,15 +1,18 @@
 import contextlib
 import io
+import time
 import unittest
 import urllib.error
 
 from footprint_map.look import Look
+from footprint_map.site import SETTINGS
 
 
 class Fake(Look):
     """Without the model nor its packages: the vector is the image."""
     def __init__(self, again=10):
-        self.again, self.boxes, self.live, self.known, self.images, self.asked = again, {}, set(), {}, {}, []
+        self.start({**SETTINGS, "look_again_seconds": again})
+        self.images, self.asked = {}, []
 
     def fetch(self, id):
         self.asked.append(id)
@@ -17,6 +20,13 @@ class Fake(Look):
 
     def read(self, data, box):
         return data
+
+    def latest(self, camera):
+        self.asked.append(camera)
+        return self.images[camera]
+
+    def vectors(self, data, boxes):
+        return {i: data[i] for i in boxes}
 
 
 class Vector(list):
@@ -66,6 +76,54 @@ class LookTest(unittest.TestCase):
             for _ in range(3):
                 k.vector("a"), k.vector("b")
         self.assertEqual((k.asked.count("a"), k.asked.count("b")), (1, 3))  # one still tracked can have one later
+
+    def test_everyone_placed_lately_is_looked_at_live(self):
+        k = Fake()
+        k.images = {"front": {"a": Vector([1, 0]), "b": Vector([0, 1])}}
+        k.watched = {"front"}  # looked at by hand below
+        k.told("front", "b", 0, (0, 0, .2, 1))
+        k.told("front", "a", 5, (.1, 0, .2, 1))
+        self.assertTrue(k.glance("front", 6))
+        self.assertTrue(k.glance("front", 32))  # nothing told of b for too long
+        k.told("front", "a", 33, (.1, 0, .2, 1), ended=True)
+        self.assertFalse(k.glance("front", 33))
+        self.assertEqual({i: [(q[0], round(q[2], 2)) for q in L] for i, L in k.seen.items()}, {"a": [(6, .5), (32, .5)], "b": [(6, .5)]})
+        self.assertEqual((len(k.asked), k.watched), (2, set()))  # nobody left: no image is asked for
+
+    def test_a_camera_is_looked_at_while_someone_is_there(self):
+        k = Fake()
+        k.s["cross_look_seconds"], k.images = 0, {"front": {"a": Vector([1, 0])}}
+        k.told("front", "a", 100, (0, 0, .2, 1))
+        k.told("front", "a", 100, (0, 0, .2, 1))
+        while not k.seen:
+            time.sleep(.001)
+        k.told("front", "a", 101, (0, 0, .2, 1), ended=True)
+        while k.watched:
+            time.sleep(.001)
+        self.assertAlmostEqual(k.seen["a"][0][0], 100, delta=.5)  # in Frigate's time
+
+    def test_no_live_image_does_not_stop_the_watch(self):
+        k = Fake()
+        k.watched, k.now = {"front"}, {"front": {"a": (0, (0, 0, .2, 1))}}
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertTrue(k.glance("front", 1))
+        self.assertIn("no image to look at", said.getvalue())
+
+    def test_tracks_exchanged_are_given_back_and_the_image_kept_says_nothing(self):
+        k = Fake()
+        k.images = {"a": Vector([1, 0]), "b": Vector([0, 1])}
+        k.seen = {i: [(t, Vector([1, 0] if (i == "a") == (t < 5) else [0, 1]), .1, i) for t in range(10)] for i in ("a", "b")}
+        two = [{**person(i), "camera": "front", "data": {"box": (0, 0, 1, 1), "path_data": [[[x, .5], t] for t in range(10)]}} for i, x in (("a", .1), ("b", .9))]
+        self.assertEqual([[q[0][0] for q in e["data"]["path_data"]] for e in k.follow(two)], [[.1] * 5 + [.9] * 5, [.9] * 5 + [.1] * 5])
+        self.assertIsNone(k("a", "b"))
+        k.seen = {}
+        self.assertEqual((k.follow(two), k("a", "b")), (two, 1))
+
+    def test_a_name_comes_when_it_is_first_told(self):
+        k = Fake()
+        k.follow([{**person("a"), "camera": "front", "sub_label": "Ann"}, {**person("b"), "camera": "front"}])
+        k.follow([{**person("a"), "camera": "front", "sub_label": "Ann"}, {**person("b"), "camera": "front", "sub_label": "Bob"}])
+        self.assertEqual((k.names["a"], k.names["b"][1] is None), (("Ann", None), False))  # when Ann was read is not known
 
     def test_who_is_no_longer_followed_is_forgotten(self):
         k = Fake()
