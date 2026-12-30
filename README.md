@@ -47,6 +47,8 @@ python -m footprint_map watch my-site.json http://frigate:5000 ./state --map=838
 
 `--look=MODEL` also compares how two people look, when where they are does not tell who is who and when they pass one another; it needs the image tagged `-look`, whose model is `/model/person.xml`: [Who is who by how they look](docs/design.md#who-is-who-by-how-they-look).
 
+`reread`, in the image tagged `-reread`, reads the recordings again after each passage to follow people better than live, and `--reread=FOLDER` shows that in the history: [Reading the recordings again](docs/design.md#reading-the-recordings-again).
+
 ```sh
 # Without waiting for people: an export played look by look as if it happened now, then how good the map was
 python -m footprint_map rehearse my-site.json events.json ./rehearsal

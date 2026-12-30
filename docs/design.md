@@ -337,7 +337,7 @@ On ten real days rehearsed on one site: 0.5 m (median) while seen, 1.8 m while u
 
 ## Reading the recordings again
 
-`python -m footprint_map reread SITE.json FRIGATE_URL WATCH_FOLDER FOLDER --model=FILE` follows people better than live, afterwards. It is on trial: it runs once, when asked, and writes a journal in a folder of its own; that of `watch` is only read. The live map does not change.
+`python -m footprint_map reread SITE.json FRIGATE_URL WATCH_FOLDER FOLDER --model=FILE` follows people better than live, afterwards. It runs beside `watch`, whose folder it only reads: each passage is read once it is over, and told in a journal of its own. With `--since` and `--until` it reads what was between two times, and stops. `watch --reread=FOLDER` shows these visits in the history in the place of the live ones; the live map does not change. Without that option the history is as before: nothing of it was rewritten.
 
 ```mermaid
 flowchart LR
@@ -345,15 +345,30 @@ flowchart LR
   P --> R[Recordings of every camera]
   R --> D[Whole image, D-FINE]
   D --> W[Ways, knowing what comes next]
+  D -. --look .-> C[How each looks]
+  C -.-> W
+  C -.-> E
   W --> E[Same engine: links, doors, cars]
   E --> J[Its own journal]
+  J -. watch --reread .-> H[History on the map]
 ```
 
 - **Frigate starts it, all the cameras are read.** Around each person it found, an image every `reread_every_seconds` of each camera, so someone it saw on one camera and missed on another is found. A camera is first looked at now and then (`reread_glance_seconds`); every image is read around whoever may be there (`reread_glance_score`, `reread_around_seconds`), and wherever Frigate saw someone on that camera. Where it found nobody on any camera, nothing is read: starting on motion alone would read hours of video a day.
 - **The whole image** is looked at, in squares as high as it is, with no wait for motion. A square where nothing changed since it was looked at (`reread_still_light`, `reread_still_share`) keeps what was found in it.
 - **A way** starts with a sure sighting (`reread_sure`) and goes on with faint ones (`reread_maybe`). Its pieces are joined over `reread_join_seconds`. What never moves and is never sure (`reread_still_score`) is a thing.
 - **The rest is the same.** The ways have the shape of Frigate's list, so links, doors and cars are told by the same engine. Names come from Frigate, given to who was where it read them.
-- **It needs** `onnxruntime`, `numpy` and `av`, and a D-FINE model (Apache 2.0) in ONNX for images of 640 by 640, made from `onnx-community/dfine_s_obj2coco-ONNX`. With `onnxruntime-webgpu` and a Vulkan driver, a graphics chip does the work: on an old integrated AMD chip, 0.3 s a look and a sixteenth of the processor time. That one takes no matrix product by a vector: the three of the model are written as products by a column. Half precision gave wrong scores. No published image holds them yet. Images stay in memory; `events.json` holds places and times.
+- **How people look** (`--look=FILE`) tells what places cannot. Several images of each are compared (`reread_look_seconds`), as one alone says little. A way whose look changes and stays changed was shared by two people: it is cut there (`reread_look_times`, `reread_look_most`). Two who look unlike (`reread_look_apart`) are never one person, on one camera or from one to another. Someone who puts a coat on out of sight is then two visits. Nothing is said of infrared images. The vectors stay in memory: after a restart, who was read before is linked by places alone.
+- **A passage is read once over**, `reread_settle_seconds` after, and when nobody is there who could be the same person; `reread_wait_seconds` at most. If it turns out longer, it is read again whole.
+- **Nobody is lost.** In the history, a live visit stays when nobody was found again on that camera at that moment.
+- **The image `-reread`** holds what it needs and two D-FINE models (Apache 2.0): `/model/people.onnx`, and `/model/people-large.onnx`, six times slower. `--model=CAMERA:FILE` gives one camera the other model: a hard one, where people are cut by the edge of the image or far away. Given a graphics chip (`/dev/dri`, and the group that may use it), it works there and leaves the processor alone; else on the processor. `tools/prepare_model.py` makes the models ready. Half precision gave wrong scores.
+- **The model of `--look` is not in the image**: it is of the SigLIP 2 NaFlex family, trained to tell people apart, and its licence is for whoever uses it to check. The one of `watch --look` is too weak from one camera to another.
+
+```sh
+docker run --device /dev/dri --group-add "$(getent group render | cut -d: -f3)" \
+  -v ./site.json:/site.json:ro -v ./state:/state:ro -v ./reread:/reread -v ./look.onnx:/look.onnx:ro \
+  ghcr.io/mtx26/footprint-map:VERSION-reread reread /site.json http://frigate:5000 /state /reread \
+  --model=/model/people.onnx --look=/look.onnx
+```
 
 ## Milestones
 

@@ -39,7 +39,6 @@
 """
 import json
 import sys
-import time
 
 from . import engine, watch
 from . import site as sitefile
