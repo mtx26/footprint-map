@@ -43,6 +43,8 @@ python -m footprint_map watch my-site.json http://frigate:5000 ./state --map=838
 python -m footprint_map watch my-site.json http://frigate:5000 ./state --map=8380 --cars
 ```
 
+`--picture=FILE` draws the map on a picture of the site seen from right above, made with any tool, instead of the shapes of the site file: [Live map](docs/design.md#live-map).
+
 `--look=MODEL` also compares how two people look when where they are does not tell who is who; it needs the image tagged `-look`, whose model is `/model/person.xml`: [Who is who by how they look](docs/design.md#who-is-who-by-how-they-look).
 
 ```sh
