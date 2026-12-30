@@ -95,7 +95,7 @@ class RereadTest(unittest.TestCase):
 
     def test_who_looks_unlike_is_not_who_was_lost(self):
         a, b = event("front", [(0, 15.2, 7), (2, 17.5, 6.9)]), event("front", [(6, 18.5, 7), (8, 19.6, 7.3)])
-        visits = lambda looks: len(engine.run(G, [a, b], look=lambda p, q: reread.unlike(looks.get(p), looks.get(q)), apart=S["reread_look_apart"])["visits"])
+        visits = lambda looks: len(engine.run(G, [a, b], look=lambda p, q: reread.unlike(looks.get(p), looks.get(q)), apart=S["reread_look_link"])["visits"])
         self.assertEqual((visits({}), visits({a["id"]: [1, 0], b["id"]: [1, 0]}), visits({a["id"]: [1, 0], b["id"]: [0, 1]})), (1, 1, 2))
 
     def test_only_who_is_behind_someone_is_not_looked_at(self):

@@ -130,7 +130,8 @@ SETTINGS = {
     "reread_still_score": 0.8,  # reread: what never moves and never reaches this score is a thing
     "reread_name_seconds": 2,   # reread: how far apart the clock of a recording and that of Frigate can be, when a name is given back
     "reread_look_seconds": 0.8,  # reread, with a model to compare how people look: each is looked at this often,
-    "reread_look_apart": 0.6,   # and two are never one person when more unlike than this (0 the same, 1 nothing in common),
+    "reread_look_apart": 0.6,   # and a way is cut where who goes on with it is more unlike than this (0 the same, 1 nothing in common),
+    "reread_look_link": 0.5,    # nor are two ways lost and found apart, compared on all their images: less doubt is needed there,
     "reread_look_times": 2,     # on this many images of each at least when a way is cut in two,
     "reread_look_most": 4,      # and the closest ones to the cut, this many at most
     "reread_settle_seconds": 30,  # reread, for ever: a period is read this long after it ended, the recording being whole,

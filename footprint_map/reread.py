@@ -351,7 +351,7 @@ def passage(g, frigate, heard, a, b, people, second=None, wear=None):
 def visits(g, found, looked, state, skip=()):
     """The visits of who was found, by the engine of the live map. state: the folder of `watch`, for its cars."""
     parked = [r for r in carlib.known(g, state, time.time()) if r["kind"] == "parked"]
-    return engine.run(g, found, skip, parked, lambda a, b: unlike(looked.get(a), looked.get(b)), g.set["reread_look_apart"])["visits"]
+    return engine.run(g, found, skip, parked, lambda a, b: unlike(looked.get(a), looked.get(b)), g.set["reread_look_link"])["visits"]
 
 
 def _write(path, text):
