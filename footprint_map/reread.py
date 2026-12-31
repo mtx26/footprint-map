@@ -53,6 +53,19 @@ def recorded(frigate, camera, a, b):
             print(time.strftime("%Y-%m-%d %H:%M:%S"), f"{camera}: a recording cannot be read:", e, flush=True)
 
 
+def anew(frames):
+    """The images not shown before: a video can go back a second, the same to the last pixel, and who walks there would walk
+    twice. One that stays is kept."""
+    shown, last, kept = set(), None, False
+    for t, frame in frames:
+        k = hash(bytes(frame.planes[0]))
+        kept = k not in shown or kept and k == last
+        shown.add(k)
+        last = k
+        if kept:
+            yield t, frame
+
+
 def _shared(a, b):
     """The ground two boxes [x1, y1, x2, y2] share, over both and over the smaller."""
     both = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
@@ -237,6 +250,14 @@ def _off(a, b, on=(0, 0)):
     return math.hypot(u - x - on[0], v - y - on[1]) / max(h, k) if .5 < k / h < 2 else None
 
 
+def _parted(way, ways):
+    """A way cut where another one, whole, lies between two of its images: one person who went away and came back."""
+    for k, (p, q) in enumerate(zip(way, way[1:]), 1):
+        if any(p[0] < w[0][0] and w[-1][0] < q[0] for w in ways):
+            return [way[:k]] + _parted(way[k:], ways)
+    return [way]
+
+
 def follow(images, s, looks=None):
     """The way of each person through the images of a camera: images = [(time, [(score, box)])], gives [[(time, box, score)]].
     Who is found for sure is matched first, then who may be (as ByteTrack does); the pieces are then joined, the closest first.
@@ -280,7 +301,8 @@ def follow(images, s, looks=None):
         _, _, a, b = min(pairs, key=lambda p: p[:2])
         a += b
         ways = [w for w in ways if w is not b]
-    return [w for w in ways if max(p[2] for p in w) >= s["reread_still_score"] or max(_off(w[0][1], p[1]) or 0 for p in w) > s["reread_step"]]
+    ways = [w for w in ways if max(p[2] for p in w) >= s["reread_still_score"] or max(_off(w[0][1], p[1]) or 0 for p in w) > s["reread_step"]]
+    return [piece for w in ways for piece in _parted(w, ways)]
 
 
 def as_events(camera, ways, wide):
@@ -331,7 +353,7 @@ def passage(g, frigate, heard, a, b, people, second=None, wear=None):
                     asked = aside.submit(worn, list(frames), seen, wear, s)
                     looks.append(asked)
                 frames.clear()
-            for t, frame in recorded(frigate, camera, a, b):
+            for t, frame in anew(recorded(frigate, camera, a, b)):
                 if t - last >= s["reread_every_seconds"] - .01:
                     last, wide = t, frame.width / frame.height
                     if frames and t - frames[0][0] >= s["reread_block_seconds"]:  # not all kept in memory at once
@@ -348,10 +370,17 @@ def passage(g, frigate, heard, a, b, people, second=None, wear=None):
     return found, looked
 
 
+def others(found, looked, s):
+    """Whether two ways are of two people, by how they look. Someone alone may look quite unlike themselves, out of the sun or
+    from another camera; when someone else was seen at the same time as one of the two, it may be them, and less is enough."""
+    company = {a["id"] for a in found for b in found if a is not b and a["start_time"] < b["end_time"] and b["start_time"] < a["end_time"]}
+    return lambda a, b: (unlike(looked.get(a), looked.get(b)) or 0) > s["reread_look_company" if a in company or b in company else "reread_look_alone"]
+
+
 def visits(g, found, looked, state, skip=()):
     """The visits of who was found, by the engine of the live map. state: the folder of `watch`, for its cars."""
     parked = [r for r in carlib.known(g, state, time.time()) if r["kind"] == "parked"]
-    return engine.run(g, found, skip, parked, lambda a, b: unlike(looked.get(a), looked.get(b)), g.set["reread_look_link"])["visits"]
+    return engine.run(g, found, skip, parked, lambda a, b: unlike(looked.get(a), looked.get(b)), others(found, looked, g.set))["visits"]
 
 
 def _write(path, text):

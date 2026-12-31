@@ -2,6 +2,7 @@
 import math
 import tempfile
 import time
+import types
 import unittest
 
 from footprint_map import engine, reread
@@ -37,6 +38,19 @@ class RereadTest(unittest.TestCase):
             del w[k]
         (way,) = reread.follow(images(w), S)
         self.assertEqual((way[0][0], way[-1][0], len(way)), (2, 13.6, 22))
+
+    def test_a_video_that_goes_back_shows_nobody_twice(self):
+        image = lambda t, k: (t, types.SimpleNamespace(planes=[bytes([k])]))
+        told = lambda *ks: [t for t, _ in reread.anew(image(t, k) for t, k in enumerate(ks))]
+        self.assertEqual(told(1, 2, 3, 2, 3, 3, 4), [0, 1, 2, 6])
+        self.assertEqual(told(1, 2, 2, 2, 3), [0, 1, 2, 3, 4])  # a video that stops: whoever is there stays
+
+    def test_who_comes_back_while_a_way_is_lost_is_not_a_second_person(self):
+        """They leave fast, and are found again where they were lost: their way must not go on around the one they made meanwhile."""
+        w, out = walk(.2, .4, range(10)), walk(1.2, 1.6, range(12, 17))
+        back = {k + 19: v for k, v in walk(.4, .2, range(10)).items()}
+        ways = reread.follow(images({**w, **back}, out), S)
+        self.assertEqual(sorted((round(v[0][0] / .4), round(v[-1][0] / .4)) for v in ways), [(0, 9), (12, 16), (19, 28)])
 
     def test_every_image_is_read_only_around_someone(self):
         looked = []
@@ -95,9 +109,14 @@ class RereadTest(unittest.TestCase):
         self.assertEqual(len(reread.follow(images(w), S, seen(lambda k: bob if k == 20 else ada))), 1)  # one odd image says nothing
 
     def test_who_looks_unlike_is_not_who_was_lost(self):
-        a, b = event("front", [(0, 15.2, 7), (2, 17.5, 6.9)]), event("front", [(6, 18.5, 7), (8, 19.6, 7.3)])
-        visits = lambda looks: len(engine.run(G, [a, b], look=lambda p, q: reread.unlike(looks.get(p), looks.get(q)), apart=S["reread_look_link"])["visits"])
+        a, b = {**event("front", [(0, 15.2, 7), (2, 17.5, 6.9)]), "end_time": 2}, {**event("front", [(6, 18.5, 7), (8, 19.6, 7.3)]), "end_time": 8}
+        visits = lambda looks: len(engine.run(G, [a, b], apart=reread.others(found, looks, S))["visits"])
+        found = [a, b]
         self.assertEqual((visits({}), visits({a["id"]: [1, 0], b["id"]: [1, 0]}), visits({a["id"]: [1, 0], b["id"]: [0, 1]})), (1, 1, 2))
+        shade = {a["id"]: [1, 0], b["id"]: [.4, .917]}  # out of the sun, someone looks quite unlike themselves
+        self.assertEqual(visits(shade), 1)
+        found.append({**event("back", [(1, 13, 14.6), (3, 13, 15.6)]), "id": "z"})  # but with company, it may be the other one
+        self.assertEqual(visits(shade), 2)
 
     def test_only_who_is_behind_someone_is_not_looked_at(self):
         there, behind, away = (.2, .2, .4, .8), (.22, .2, .4, .7), (1, .2, 1.2, .8)
