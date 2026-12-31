@@ -1,4 +1,5 @@
 """Reading the recordings again: what is decided from the boxes found, on invented walks. The model itself is not tried here."""
+import copy
 import math
 import tempfile
 import time
@@ -6,8 +7,9 @@ import types
 import unittest
 
 from footprint_map import engine, reread
+from footprint_map.ground import Ground
 from footprint_map.site import SETTINGS as S
-from tests.test_engine import G, event
+from tests.test_engine import G, SITE, event
 
 
 def box(x, y=.5, h=.3):
@@ -117,6 +119,26 @@ class RereadTest(unittest.TestCase):
         self.assertEqual(visits(shade), 1)
         found.append({**event("back", [(1, 13, 14.6), (3, 13, 15.6)]), "id": "z"})  # but with company, it may be the other one
         self.assertEqual(visits(shade), 2)
+
+    def test_who_looks_unlike_from_another_camera_is_still_them(self):
+        """Alone, from a bright garden to a dark garage, a coat has another colour: where they are tells better."""
+        a, b, c = ({"id": i, "camera": k, "start_time": t, "end_time": t + 2} for i, k, t in (("a", "front", 0), ("b", "back", 5), ("c", "front", 6)))
+        looks = {"a": [1, 0], "b": [0, 1], "c": [0, 1]}
+        self.assertFalse(reread.others([a, b], looks, S)("a", "b"))
+        self.assertTrue(reread.others([a, c], looks, S)("a", "c"))
+        self.assertTrue(reread.others([a, b, c], looks, S)("a", "b"))  # with company, it may be the other one
+
+    def test_who_is_seen_through_a_glazed_building_is_inside(self):
+        """Its sill hides their feet: they would be placed on the ground far behind it."""
+        site = copy.deepcopy(SITE)
+        site["elements"].append({"id": "glass", "name": "Glass", "does": "enclosed", "look": "building", "fix": {"see_through": True},
+                                 "shape": {"form": "rectangle", "x": 19, "y": 5.5, "length_m": 1.6, "width_m": 1.6, "angle_deg": 0}})
+        g = Ground(site)
+        out, through = [(0, 15.2, 7), (2, 17.5, 6.9)], [(4, 22, 4.5), (6, 22.2, 4.4)]
+        both, inside = event("front", out + through), event("front", through)
+        (e,) = reread.outside(g, [both, inside])
+        self.assertEqual([t for _, t in e["data"]["path_data"]], [0, 2])
+        self.assertEqual(reread.outside(G, [both, inside]), [both, inside])
 
     def test_only_who_is_behind_someone_is_not_looked_at(self):
         there, behind, away = (.2, .2, .4, .8), (.22, .2, .4, .7), (1, .2, 1.2, .8)

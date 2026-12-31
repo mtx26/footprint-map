@@ -18,6 +18,7 @@ import urllib.request
 
 from . import cars as carlib
 from . import engine, watch
+from .camera import Camera
 from .site import fitted
 
 
@@ -315,6 +316,20 @@ def as_events(camera, ways, wide):
     return out
 
 
+def outside(g, found):
+    """Those who were found, without their places seen through a glazed building. They are in it: its sill hides their feet, which
+    seem to be on the ground far behind. Who was seen there only is nobody outside."""
+    glazed = {e["id"] for e in g.site["elements"] if e["does"] == "enclosed" and e.get("fix", {}).get("see_through")}
+    cams = {c.get("frigate", c["id"]): Camera(c) for c in g.site["cameras"] if fitted(c)}
+
+    def through(cam, u, v):
+        p = cam.place(u * cam.W, v * cam.H, g.set["correction_max_m"], g.set["correction_spread"])
+        n = int(math.dist(p[:2], (cam.x, cam.y)) / g.step) if p else 0
+        return g.step * sum(g.zone.get(g.at(cam.x + (p[0] - cam.x) * k / n, cam.y + (p[1] - cam.y) * k / n)) in glazed for k in range(1, n)) > g.set["reread_glass_m"]
+    told = [{**e, "data": {**e["data"], "path_data": [q for q in e["data"]["path_data"] if not through(cams[e["camera"]], *q[0])]}} for e in found]
+    return [e for e in told if e["data"]["path_data"]]
+
+
 def named(found, events, s):
     """Gives back the names Frigate read, each to who was where it had seen them, most of the time."""
     names = {}
@@ -365,16 +380,22 @@ def passage(g, frigate, heard, a, b, people, second=None, wear=None):
             looks = {k: v for part in asked for k, v in part.result().items()}
             ways = follow(images, s, looks)
             told = as_events(camera, ways, wide)
-            found += told
+            found += outside(g, told)
             looked.update((e["id"], mean(v for _, v in _seen(w, looks))) for e, w in zip(told, ways))
     return found, looked
 
 
 def others(found, looked, s):
-    """Whether two ways are of two people, by how they look. Someone alone may look quite unlike themselves, out of the sun or
-    from another camera; when someone else was seen at the same time as one of the two, it may be them, and less is enough."""
+    """Whether two ways are of two people, by how they look. Someone alone may look quite unlike themselves out of the sun, and
+    another camera gives a coat another colour: there, only where they were tells. When someone else was seen at the same time as
+    one of the two, it may be them, and less is enough."""
+    camera = {e["id"]: e["camera"] for e in found}
     company = {a["id"] for a in found for b in found if a is not b and a["start_time"] < b["end_time"] and b["start_time"] < a["end_time"]}
-    return lambda a, b: (unlike(looked.get(a), looked.get(b)) or 0) > s["reread_look_company" if a in company or b in company else "reread_look_alone"]
+
+    def two(a, b):
+        most = s["reread_look_company"] if a in company or b in company else s["reread_look_alone"] if camera[a] == camera[b] else math.inf
+        return (unlike(looked.get(a), looked.get(b)) or 0) > most
+    return two
 
 
 def visits(g, found, looked, state, skip=()):
