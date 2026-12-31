@@ -519,18 +519,32 @@ def clips(g, scene):
     return sorted(out, key=lambda c: c["from"])
 
 
-def visits(g, out, before=math.inf):
-    """The visits of the journal that started before a time, the latest first, with their trail as the live map draws it.
-    Drawing one for the first time can take a while: what is not drawn within `journal_seconds` is left to the next
-    question, which starts from the last one given (`more`). None in time: none given, the drawing goes on meanwhile.
-    cars: what is known of the cars back to the last visit given (`cars.past`); all of it when no visit is left.
-    scene: the same for all that is played again together (`scenes`); a scene is not cut between two answers.
-    clips: for each scene, the recordings that show it (`clips`)."""
+def _journal(out):
     V = []
     with contextlib.suppress(FileNotFoundError), open(os.path.join(out, "journal.jsonl"), encoding="utf-8") as f:
         for line in f:
             with contextlib.suppress(ValueError):  # a line being written
                 V.append(json.loads(line))
+    return V
+
+
+def told_again(live, again, s):
+    """The visits of the journal, those read again (`reread`) in the place of the live ones. One who was seen live where
+    nobody was found again stays: better told twice over than lost."""
+    spans = [(leg["camera"], leg["points"][0][0], leg["points"][-1][0]) for v in again for leg in v["legs"] if leg["kind"] == "seen"]
+    found = lambda leg: any(c == leg["camera"] and a - s["reread_name_seconds"] <= leg["points"][-1][0] and leg["points"][0][0] <= b + s["reread_name_seconds"] for c, a, b in spans)
+    return again + [v for v in live if not any(found(leg) for leg in v["legs"] if leg["kind"] == "seen")]
+
+
+def visits(g, out, before=math.inf, again=None):
+    """The visits of the journal that started before a time, the latest first, with their trail as the live map draws it.
+    Drawing one for the first time can take a while: what is not drawn within `journal_seconds` is left to the next
+    question, which starts from the last one given (`more`). None in time: none given, the drawing goes on meanwhile.
+    cars: what is known of the cars back to the last visit given (`cars.past`); all of it when no visit is left.
+    scene: the same for all that is played again together (`scenes`); a scene is not cut between two answers.
+    clips: for each scene, the recordings that show it (`clips`).
+    again: the folder of `reread`, whose visits are shown in the place of the live ones."""
+    V = told_again(_journal(out), _journal(again), g.set) if again else _journal(out)
     now = time.time()
     known = carlib.known(g, out, now)
     runs, parked = [r for r in known if r.get("path")], [r for r in known if r["kind"] == "parked"]
@@ -579,7 +593,7 @@ def pictured(path):
     return f"data:{kind};base64,{base64.b64encode(Path(path).read_bytes()).decode()}"
 
 
-def server(g, out, host, port, names=(), picture=None):
+def server(g, out, host, port, names=(), picture=None, again=None):
     """The live map: the page, the plan, and what `cycle` wrote. It answers GET only and changes nothing.
     names: the names it can be asked by, besides an address (a reverse proxy in front of it).
     picture: the file shown instead of the shapes of the plan."""
@@ -607,7 +621,7 @@ def server(g, out, host, port, names=(), picture=None):
                     before = float(urllib.parse.parse_qs(asked).get("before", ["inf"])[0])
                 except ValueError:
                     return self.send_error(400, "before: a time in seconds")
-                body = json.dumps(visits(g, out, before), ensure_ascii=False).encode()
+                body = json.dumps(visits(g, out, before, again), ensure_ascii=False).encode()
             else:
                 return self.send_error(404)
             self.send_response(200)
@@ -747,11 +761,11 @@ def tint(g, frigate, state, now, people=()):
             carlib.told(g, car, carlib.pixels(f.read()))
 
 
-def run(g, frigate, out, skip=(), listen=None, names=(), cars=False, look=None, picture=None):
+def run(g, frigate, out, skip=(), listen=None, names=(), cars=False, look=None, picture=None, again=None):
     os.makedirs(out, exist_ok=True)
     feed, state = Feed(g.set["link_seconds"]) if cars else None, carlib.kept(out) if cars else []
     if listen:
-        s = server(g, out, *listen, names, picture)
+        s = server(g, out, *listen, names, picture, again)
         threading.Thread(target=s.serve_forever, daemon=True).start()
         print(f"live map: http://{listen[0]}:{s.server_port}", flush=True)
     day = None
@@ -764,7 +778,7 @@ def run(g, frigate, out, skip=(), listen=None, names=(), cars=False, look=None, 
     print(f"watching {frigate}, writing to {out}; {len(known['ends'])} visits already in the journal, {len(known['ways'])} ways learned", flush=True)
     boxes = heard(out, time.time() - g.set["window_seconds"])
     if listen:  # the first drawing measures the ways from each door, once: not while someone waits for it
-        threading.Thread(target=visits, args=(g, out), daemon=True).start()
+        threading.Thread(target=visits, args=(g, out, math.inf, again), daemon=True).start()
 
     def ears():
         while True:

@@ -396,6 +396,13 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(([v["id"] for v in got["visits"]], got["more"]), (["c", "b", "a"], True))
         self.assertEqual({v["scene"] for v in got["visits"]}, {got["cars"][0]["scene"]})
 
+    def test_what_was_read_again_takes_the_place_of_what_was_seen_live(self):
+        visit = lambda id, camera, a, b: {"id": id, "legs": [{"kind": "seen", "camera": camera, "points": [[a, 0, 0], [b, 0, 0]]}]}
+        live = [visit("found", "front", 10, 20), visit("missed", "back", 12, 18), visit("later", "front", 500, 510)]
+        got = watch.told_again(live, [visit("again", "front", 8, 25)], G.set)
+        self.assertEqual([v["id"] for v in got], ["again", "missed", "later"])
+        self.assertEqual(watch.told_again(live, [], G.set), live)
+
     def test_cameras_on_a_wall_are_all_drawn_against_it(self):
         front = next(c for c in SITE["cameras"] if c["id"] == "front")
         x, y = G._eye(front)

@@ -112,6 +112,34 @@ SETTINGS = {
     "replay_seconds": 20,       # live map: a past visit is played again in this long at most, a longer one faster
     "replay_car_times": 2,      # live map: but never faster than this many times the real pace while a car comes or leaves
     "journal_visits": 24,       # live map: how many past visits are given at once
+    "reread_margin_seconds": 10,  # reread: the recordings are read from this long before Frigate found someone, to this long after
+    "reread_every_seconds": 0.4,  # reread: an image this often
+    "reread_glance_seconds": 3.2,  # reread: a camera is first looked at this often, and where someone may be (`reread_glance_score`; under it near someone, a second model is asked),
+    "reread_glance_score": 0.5,  # every image is, from `reread_around_seconds` before to as long after
+    "reread_around_seconds": 2,
+    "reread_block_seconds": 60,  # reread: this much of a recording is kept in memory at once, about 3 MB a second
+    "reread_still_light": 12,   # reread: a part of the image where nothing changed since it was looked at is not looked at again:
+    "reread_still_share": 0.002,  # no more of it than this got lighter or darker by more than that, out of 255
+    "reread_sure": 0.65,        # reread: a person found with this score starts a way
+    "reread_maybe": 0.2,        # and one found with this score continues it
+    "reread_times": 3,          # found for sure fewer times than this, it is nobody
+    "reread_lost_seconds": 2,   # reread: someone not found for this long is lost; found again, they are another piece of way
+    "reread_join_seconds": 6,   # and the pieces are joined over this long at most, knowing what comes next
+    "reread_step": 0.35,        # reread: from one image to the next, the middle of a person moves by this part of their height at most
+    "reread_pace": 0.4,         # and by this part more for each second between the two
+    "reread_still_score": 0.8,  # reread: what never moves and never reaches this score is a thing
+    "reread_glass_m": 0.5,      # reread: someone seen through more than this of a glazed building is inside it
+    "reread_name_seconds": 2,   # reread: how far apart the clock of a recording and that of Frigate can be, when a name is given back
+    "reread_look_seconds": 0.8,  # reread, with a model to compare how people look: each is looked at this often,
+    "reread_look_apart": 0.6,   # and a way is cut where who goes on with it is more unlike than this (0 the same, 1 nothing in common),
+    "reread_look_alone": 0.7,   # and two ways on one camera are never one person when more unlike than this,
+    "reread_look_company": 0.5,  # or than this, on any camera, when someone else was seen at the same time as one of them
+    "reread_look_times": 2,     # a way is cut in two on this many images of each at least,
+    "reread_look_most": 4,      # and the closest ones to the cut, this many at most
+    "reread_settle_seconds": 30,  # reread, for ever: a period is read this long after it ended, the recording being whole,
+    "reread_wait_seconds": 600,  # someone still there making it wait this long at most
+    "reread_poll_seconds": 20,  # and Frigate is asked this often
+    "reread_stuck_seconds": 120,  # reread: a model that does not answer for this long has hung, with its graphics chip: the program stops, to be started again
     "scene_seconds": 30,        # past visits: someone first seen beside a car (`vehicle_reach_m`) this long after it stopped is shown with it, and came with it, or last seen there this long before it left, left with it, whatever door is there
     "scene_max_seconds": 600,   # and those there at the same time make one scene, unless it would last longer than this: then several, each still showing all who were there
     "journal_seconds": 2,       # live map: and the answer waits no longer than this for their drawing; the page asks for the rest. Above 0, and well under the 10 s after which Home Assistant gives up

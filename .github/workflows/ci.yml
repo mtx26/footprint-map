@@ -1,7 +1,7 @@
 # CI: tests on every push and pull request; the image is published to GHCR only after green tests.
 #   push to main  -> ghcr.io/mtx26/footprint-map:edge and :sha-<short>
 #   tag vX.Y.Z    -> ghcr.io/mtx26/footprint-map:X.Y.Z and :latest (the last release, never a build of main)
-#   each also with the suffix -look: the same with the model that compares how people look
+#   each also with the suffix -look: the same with the model that compares how people look; and -reread: with those that read the recordings again
 # Nothing here touches a server.
 # Actions are pinned to a commit: a moved tag must not run other code with the right to publish. Dependabot proposes the updates.
 name: CI
@@ -55,6 +55,7 @@ jobs:
         include:
           - {target: base, suffix: ""}
           - {target: look, suffix: "-look"}
+          - {target: reread, suffix: "-reread"}
     needs: [tests, lint, hassfest]
     # A pull request builds the images too, without publishing them.
     runs-on: ubuntu-latest
