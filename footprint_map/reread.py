@@ -8,6 +8,7 @@ look is compared (`--look`). Images are read in memory from Frigate, one after t
 import concurrent.futures
 import http.client
 import io
+import itertools
 import json
 import math
 import os
@@ -265,6 +266,33 @@ def _let_go(way, ways, s):
     return way[:k] if any(way[k - 1][0] < w[0][0] <= way[-1][0] for w in ways) else way
 
 
+def _whole(ways, looks, s):
+    """The ways, those two that are one person seen in turns made one: the box of someone who bends down, or passes another, can
+    leap far enough to start a second way while the first goes on with what is left of them."""
+    def one(a, b):
+        if a[0][0] > b[-1][0] or b[0][0] > a[-1][0]:
+            return False
+        seen = {t: box for t, box, score in a if score >= s["reread_sure"]}
+        both = sum(_shared(seen[t], box)[1] < .5 for t, box, score in b if score >= s["reread_sure"] and t in seen)
+        far = unlike(*(mean(v for _, v in _seen(w, looks)) for w in (a, b)))
+        if both >= s["reread_times"] or far is None or far > s["reread_look_alone"]:
+            return False
+        near = []
+        for t, box, _ in b:
+            if a[0][0] <= t <= a[-1][0]:
+                q = min(a, key=lambda p: abs(p[0] - t))
+                off = _off(q[1], box)
+                near.append(off is not None and off < s["reread_step"] + s["reread_pace"] * abs(q[0] - t))
+        return sum(near) > len(near) / 2
+    ways = list(ways)
+    while pair := next(((a, b) for k, a in enumerate(ways) for b in ways[k + 1:] if one(a, b)), None):
+        best = {}
+        for p in (*pair[0], *pair[1]):
+            best[p[0]] = max(best.get(p[0], p), p, key=lambda q: q[2])
+        ways = [w for w in ways if all(w is not p for p in pair)] + [[best[t] for t in sorted(best)]]
+    return ways
+
+
 def follow(images, s, looks=None):
     """The way of each person through the images of a camera: images = [(time, [(score, box)])], gives [[(time, box, score)]].
     Who is found for sure is matched first, then who may be (as ByteTrack does); the pieces are then joined, the closest first.
@@ -309,7 +337,7 @@ def follow(images, s, looks=None):
         _, _, a, b = min(pairs, key=lambda p: p[:2])
         a += b
         ways = [w for w in ways if w is not b]
-    ways = [w for w in ways if max(p[2] for p in w) >= s["reread_still_score"] or max(_off(w[0][1], p[1]) or 0 for p in w) > s["reread_step"]]
+    ways = [w for w in _whole(ways, looks, s) if max(p[2] for p in w) >= s["reread_still_score"] or max(_off(w[0][1], p[1]) or 0 for p in w) > s["reread_step"]]
     return [piece for w in ways for piece in _parted(w, ways)]
 
 
@@ -337,8 +365,32 @@ def outside(g, found):
     return [e for e in told if e["data"]["path_data"]]
 
 
+def got_out(g, found, parked):
+    """Those who were found, from when they are out of the parked car they were first seen in. The model finds people through a
+    windscreen: who gets in beside someone still seen outside would be one person more. Who was seen there only is left out."""
+    cams, s = carlib._cameras(g), g.set
+
+    def seated(e, box, t):
+        """Whether a car hides the ground under someone whose head is over it: 2 when it is on the near side, where nobody
+        standing has their feet hidden."""
+        (cam, c), (x, y, w, h) = cams[e["camera"]], box
+        feet = cam.place((x + w / 2) * cam.W, min(1, y + h) * cam.H, s["correction_max_m"], s["correction_spread"])
+        car = feet and carlib.hidden(g, c, feet, [r for r in parked if r["start"] <= t and (r["end"] is None or t <= r["end"])])
+        head = car and cam.ground((x + w / 2) * cam.W, y * cam.H, s["person_height_m"])
+        return 0 if not head or head[2] < 0 else 2 if head[2] < car[0] else head[2] < car[1]
+    out = []
+    for e in found:
+        first = list(itertools.takewhile(lambda q: q[0], ((seated(e, *b), b[1]) for b in e["data"]["boxes"])))
+        till = first[-1][1] if sum(q == 2 for q, _ in first) > len(first) / 2 else -math.inf  # once is someone who bends down behind it
+        path = [q for q in e["data"]["path_data"] if q[1] > till]
+        if path:
+            out.append({**e, "data": {**e["data"], "path_data": path, "boxes": [b for b in e["data"]["boxes"] if b[1] > till]}})
+    return out
+
+
 def named(found, events, s):
-    """Gives back the names Frigate read, each to who was where it had seen them, most of the time."""
+    """Gives back the names Frigate read, each to who was where it had seen them, most of the time. Of two people one camera sees
+    at once, one only has a name: who was seen with it longer."""
     names = {}
     for e in events:
         path = (e.get("data") or {}).get("path_data") or []
@@ -350,8 +402,14 @@ def named(found, events, s):
                 near[k] = sum(any(abs(b[1] - t) <= s["reread_name_seconds"] and abs(b[0][0] + b[0][2] / 2 - x) <= b[0][2] and abs(b[0][1] + b[0][3] - y) <= b[0][3] / 2 for b in f["data"]["boxes"]) for (x, y), t in path)
         best = sorted(near, key=near.get)[-2:]
         if best and near[best[-1]] > len(path) / 2 and (len(best) == 1 or near[best[0]] < near[best[-1]]):
-            names.setdefault(best[-1], set()).add(e["sub_label"][0] if isinstance(e["sub_label"], list) else e["sub_label"])
-    return [{**f, "sub_label": next(iter(names[k]))} if len(names.get(k, ())) == 1 else f for k, f in enumerate(found)]
+            name, seen = e["sub_label"][0] if isinstance(e["sub_label"], list) else e["sub_label"], names.setdefault(best[-1], {})
+            seen[name] = seen.get(name, 0) + near[best[-1]]
+
+    def other(k, name):
+        return any(names[j].get(name, 0) > names[k][name] and f["camera"] == found[k]["camera"] and f["start_time"] < found[k]["end_time"] and found[k]["start_time"] < f["end_time"]
+                   for j, f in enumerate(found) if j in names)
+    names = {k: [n for n in seen if not other(k, n)] for k, seen in names.items()}
+    return [{**f, "sub_label": names[k][0]} if len(names.get(k, ())) == 1 else f for k, f in enumerate(found)]
 
 
 def passage(g, frigate, heard, a, b, people, second=None, wear=None):
@@ -408,6 +466,7 @@ def others(found, looked, s):
 def visits(g, found, looked, state, skip=()):
     """The visits of who was found, by the engine of the live map. state: the folder of `watch`, for its cars."""
     parked = [r for r in carlib.known(g, state, time.time()) if r["kind"] == "parked"]
+    found = got_out(g, found, parked)
     return engine.run(g, found, skip, parked, lambda a, b: unlike(looked.get(a), looked.get(b)), others(found, looked, g.set))["visits"]
 
 

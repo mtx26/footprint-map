@@ -141,6 +141,9 @@ def _by_car(g, cam, c, boxes, t, feet, parked):
     if q[2] < behind[0]:  # nobody in front of a car has their feet hidden by it: they sit in it, or bend over it
         far = sum(behind) / 2 / feet[2]
         q = (cam.x + (feet[0] - cam.x) * far, cam.y + (feet[1] - cam.y) * far)
+    elif q[2] > sum(behind) / 2 and q[2] < behind[1]:  # nor does anyone stand in it: they are just behind, bent a little
+        far = min(1, (behind[1] + g.set["person_radius_m"]) / feet[2])
+        q = (cam.x + (feet[0] - cam.x) * far, cam.y + (feet[1] - cam.y) * far)
     k = g.free(q[0], q[1], g.set["snap_reach_m"], seen_by=c["id"])
     return None if k is None or g.zone.get(k) in g.indoors else tuple(round(v, 2) for v in g.xy(k))
 
