@@ -259,6 +259,12 @@ def _parted(way, ways):
     return [way]
 
 
+def _let_go(way, ways, s):
+    """A way up to where it was last sure, when another one starts after that: its last, faint boxes are on a thing they passed."""
+    k = max((k for k, p in enumerate(way, 1) if p[2] >= s["reread_sure"]), default=len(way))
+    return way[:k] if any(way[k - 1][0] < w[0][0] <= way[-1][0] for w in ways) else way
+
+
 def follow(images, s, looks=None):
     """The way of each person through the images of a camera: images = [(time, [(score, box)])], gives [[(time, box, score)]].
     Who is found for sure is matched first, then who may be (as ByteTrack does); the pieces are then joined, the closest first.
@@ -289,6 +295,7 @@ def follow(images, s, looks=None):
     ways = [w for w in ways if sum(p[2] >= s["reread_sure"] for p in w) >= s["reread_times"]]
     looks = looks or {}
     ways = [piece for w in ways for piece in _one_each(w, looks, s)]
+    ways = [_let_go(w, ways, s) for w in ways]
     while True:
         pairs = []
         for a in ways:

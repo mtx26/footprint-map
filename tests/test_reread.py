@@ -54,6 +54,15 @@ class RereadTest(unittest.TestCase):
         ways = reread.follow(images({**w, **back}, out), S)
         self.assertEqual(sorted((round(v[0][0] / .4), round(v[-1][0] / .4)) for v in ways), [(0, 9), (12, 16), (19, 28)])
 
+    def test_a_way_left_on_a_thing_ends_where_the_person_was_last_sure(self):
+        """They pass a post: the faint boxes stay on it, while they walk on, seen for sure, further than a step away."""
+        w, on = walk(.2, .6, range(10)), walk(.95, 1.8, range(11, 30))
+        post = {k: (.35, box(.6)) for k in range(10, 25)}
+        ways = reread.follow(images({**w, **post}, on), S)
+        self.assertEqual([(v[0][0], v[-1][0]) for v in ways], [(0, 3.6), (4.4, 11.6)])
+        (alone,) = reread.follow(images({**w, **post}), S)  # nobody else: they may be standing there, half hidden
+        self.assertEqual(alone[-1][0], 9.6)
+
     def test_every_image_is_read_only_around_someone(self):
         looked = []
 
