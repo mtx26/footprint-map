@@ -9,7 +9,7 @@ import unittest
 from footprint_map import engine, reread
 from footprint_map.ground import Ground
 from footprint_map.site import SETTINGS as S
-from tests.test_engine import G, SITE, event
+from tests.test_engine import CAM, G, SITE, event
 
 
 def box(x, y=.5, h=.3):
@@ -109,6 +109,46 @@ class RereadTest(unittest.TestCase):
         self.assertEqual(named(late, {**late, "sub_label": "Bob"}), [None])  # two names for one: not known
         self.assertEqual(named({**late, "camera": "back"}), [None])
 
+    def test_two_people_seen_at_once_do_not_share_a_name(self):
+        """Frigate went from one to the other: who was seen with the name longer keeps it."""
+        long, short = (event("front", [(t, x, y) for t in range(n)], id=f"e{n}") for n, x, y in ((8, 15.2, 7), (3, 17.5, 6.9)))
+        E = [{**e, "sub_label": "Ada"} for e in (long, short)]
+        found = [{**e, "id": f"f{k}", "data": {**e["data"], "boxes": [[[x - .02, y - .3, .04, .3], t] for (x, y), t in e["data"]["path_data"]]}} for k, e in enumerate((long, short))]
+        self.assertEqual([f["sub_label"] for f in reread.named(found, E, S)], ["Ada", None])
+        found[1]["start_time"], found[1]["end_time"] = 60, 63  # one after the other, it can be them again
+        self.assertEqual([f["sub_label"] for f in reread.named(found, E, S)], ["Ada", "Ada"])
+
+    def test_someone_seen_in_turns_as_two_is_one(self):
+        """Bent down, their box leaps, and starts a second way while the first goes on."""
+        ada = lambda *W: {(round(k * .4, 1), tuple(b)): [1, 0] for w in W for k, (_, b) in w.items()}
+        up, down = ({k: (.9, box(x, y)) for k in times} for x, y, times in ((.5, .5, [*range(6), 12, 13]), (.62, .56, range(6, 12))))
+        both = {k: (.9, box(.62, .56)) for k in (4, 5)}
+        two = [[(round(k * .4, 1), b, p) for k, (p, b) in sorted(w.items())] for w in (up, {**both, **down})]
+        (one,) = reread._whole(two, ada(up, both, down), S)
+        self.assertEqual([t for t, *_ in one], [round(k * .4, 1) for k in range(14)])
+        away = [[(t, box(1.5), p) for t, _, p in two[1]]]  # as alike, elsewhere: someone else
+        self.assertEqual(len(reread._whole(two[:1] + away, {**ada(up), **{(t, tuple(b)): [1, 0] for t, b, _ in away[0]}}, S)), 2)
+        self.assertEqual(len(reread._whole(two, {}, S)), 2)  # how they look is not known: nothing tells
+
+    def test_who_sits_in_a_parked_car_is_nobody_more(self):
+        """Seen through the windscreen: their box ends on the car, and their head is too low for someone standing behind."""
+        cam, d = CAM["front"], math.hypot(*CAM["front"].fwd[:2])
+        on = lambda far: (cam.x + far * cam.fwd[0] / d, cam.y + far * cam.fwd[1] / d)
+        car = dict(zip("xy", on(5)), axis_deg=70, start=0, end=60)
+
+        def seen(t, far, low, high):  # someone that far, from one height to another
+            top, bottom = (cam.project(*on(far), z)[1] / cam.H for z in (high, low))
+            return [[.48, top, .04, bottom - top], t]
+        of = lambda *B: {"id": "e", "camera": "front", "label": "person", "sub_label": None, "start_time": B[0][1], "end_time": B[-1][1],
+                         "data": {"path_data": [[[b[0] + b[2] / 2, min(1, b[1] + b[3])], t] for b, t in B], "boxes": list(B)}}
+        sits, walks = [seen(t, 5, .95, 1.2) for t in (1, 2, 3, 4)], [seen(t, 2.9, 0, 1.7) for t in (5, 6)]
+        self.assertEqual(reread.got_out(G, [of(*sits)], [car]), [])
+        self.assertEqual(reread.got_out(G, [of(*sits)], []), [of(*sits)])
+        (out,) = reread.got_out(G, [of(*sits, *walks)], [car])
+        self.assertEqual([t for _, t in out["data"]["path_data"]], [5, 6])
+        behind = of(*(seen(t, 6.8, 1.15, 1.7) for t in (1, 2, 3)))
+        self.assertEqual(reread.got_out(G, [behind], [car]), [behind])
+
     def test_a_way_two_people_share_is_cut_and_not_joined_again(self):
         """Someone passes in front of another one, whose way goes on with them."""
         w = walk(.2, 1.2, range(40))
@@ -167,7 +207,7 @@ class RereadTest(unittest.TestCase):
 
     def test_what_was_read_before_is_kept(self):
         now = time.time()
-        at = lambda t, *P: {**(e := event("front", P)), "id": str(t), "start_time": now + t, "end_time": now + t + P[-1][0], "data": {**e["data"], "path_data": [[p, now + t + k] for p, k in e["data"]["path_data"]]}}
+        at = lambda t, *P: {**(e := event("front", P)), "id": str(t), "start_time": now + t, "end_time": now + t + P[-1][0], "data": {"boxes": [], "path_data": [[p, now + t + k] for p, k in e["data"]["path_data"]]}}
         with tempfile.TemporaryDirectory() as out:
             one, two, next_ = (at(t, (0, 15.2, 7), (2, 17.5, 6.9)) for t in (-5000, -1000, -990))
             state = reread.again(G, ([], [], []), [now - 5010, now - 4980], [one], {}, out)

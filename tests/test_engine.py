@@ -2,6 +2,7 @@ import math
 import copy
 import unittest
 
+from footprint_map import cars as carlib
 from footprint_map import engine
 from footprint_map import site as sitefile
 from footprint_map.camera import Camera
@@ -209,6 +210,11 @@ class EngineTest(unittest.TestCase):
         low, top = cam.project(*on(5.2), 1.0)[1] / 720, cam.project(*on(5.2), 1.25)[1] / 720 + .05
         sits = {**e, "data": {"path_data": [[[.5, low], 0], [[.5, low], 1]], "boxes": [[[.45, top + .15, .1, low - top], t] for t in (0, 1)]}}
         self.assertAlmostEqual(place(sits, car), 5, delta=.5)
+        # Bent over the boot, the head reads as in the back of the car: they are behind it.
+        near, far = carlib.hidden(G, SITE["cameras"][0], (*on(9), 0), [car])
+        top = cam.project(*on(far - .2), G.set["person_height_m"])[1] / 720
+        bent = {**e, "data": {**e["data"], "boxes": [[[.45, top, .1, e["data"]["path_data"][0][0][1] - top], t] for t in (0, 1)]}}
+        self.assertAlmostEqual(place(bent, car), far + G.set["person_radius_m"], delta=.3)
         # The head says where, not who nor which door: those are decided as without the car.
         told = lambda *parked: [(v["tracks"], v["doors"]) for v in engine.run(G, [copy.deepcopy(e)], (), parked)["visits"]]
         self.assertEqual(told(car), told())
