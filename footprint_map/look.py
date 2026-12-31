@@ -56,8 +56,11 @@ class Look:
             here = self.now.setdefault(camera, {})
             here[id] = t, box
             self.clock[camera] = t - time.monotonic()  # Frigate's time, which need not be ours
-            if ended:
+            if ended:  # held for a while after it was last seen: what was looked at since is the ground where they were
                 del here[id]
+                self.seen[id] = [q for q in self.seen.get(id, []) if q[0] <= t]
+                if not self.seen[id]:
+                    del self.seen[id]
             if not here or camera in self.watched:
                 return
             self.watched.add(camera)
@@ -81,7 +84,8 @@ class Look:
             for i, v in self.vectors(data, people).items():
                 hidden = max((_covered(people[i], box) for j, (_, box) in here.items() if j != i), default=0)
                 with self.lock:
-                    self.seen.setdefault(i, []).append((t, v, hidden, i))
+                    if i in self.now.get(camera, {}):
+                        self.seen.setdefault(i, []).append((t, v, hidden, i))
         except Exception as e:  # they are not told apart at that moment, the watch goes on
             print(time.strftime("%Y-%m-%d %H:%M:%S"), "no image to look at:", e, flush=True)
         return True
