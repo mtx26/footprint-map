@@ -112,7 +112,7 @@ SETTINGS = {
     "replay_seconds": 20,       # live map: a past visit is played again in this long at most, a longer one faster
     "replay_car_times": 2,      # live map: but never faster than this many times the real pace while a car comes or leaves
     "journal_visits": 24,       # live map: how many past visits are given at once
-    "scene_seconds": 30,        # past visits: someone first seen beside a car (`vehicle_reach_m`) this long after it stopped, or last seen there this long before it left, is shown with it, and came or left with it, whatever door is there
+    "scene_seconds": 30,        # past visits: someone first seen beside a car (`vehicle_reach_m`) this long after it stopped is shown with it, and came with it, or last seen there this long before it left, left with it, whatever door is there
     "scene_max_seconds": 600,   # and those there at the same time make one scene, unless it would last longer than this: then several, each still showing all who were there
     "journal_seconds": 2,       # live map: and the answer waits no longer than this for their drawing; the page asks for the rest. Above 0, and well under the 10 s after which Home Assistant gives up
     "clip_margin_seconds": 3,   # past visits: the recording of a camera is asked for this long before it saw someone, and after

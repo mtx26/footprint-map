@@ -482,6 +482,8 @@ class HistoryTest(unittest.TestCase):
         self.state[0]["people"] = [{"id": "v", "name": "Ada"}]
         self.watch({"c": (way, 208)}, 200, 230)
         self.assertEqual([(r["kind"], r.get("people")) for r in self.past()[0]], [("parked", None), ("out", ["Ada"])])
+        parked, left = self.past()[0]
+        self.assertEqual(parked["gone"], left["end"])
 
 
 def png(rows):

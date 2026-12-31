@@ -617,9 +617,18 @@ def _stayed(v, since, until):
         v["end"] = last["to"] = until
 
 
+def _drove_off(g, a, b, parked):
+    """Whether who was lost (track `a`) left with a car: beside one that then left the site (`gone`), at most `link_seconds`
+    later. Who is found after (`b`) comes from elsewhere; found before it was out, they had stood behind it."""
+    (t, *at), found, size = a["points"][-1], b["points"][0][0], [g.set[k] for k in ("car_length_m", "car_width_m")]
+    x, y = a["heads"].get(t, at)  # behind that car their feet are hidden: their head says where they are
+    return any(0 <= r["end"] - t <= g.set["link_seconds"] and found > r["gone"] and carlib.apart({**r, "home": None}, x, y, size) <= g.set["vehicle_reach_m"]
+               for r in parked if r.get("gone"))
+
+
 def run(g, events, skip=(), parked=None, look=None):
     T = absorb(tracks(events, g, skip, parked or ()), g)
-    C, cut = candidates(T, g), {}  # cut: the links taken away, from a track to the one that may go on from it
+    C, cut = {(i, j): c for (i, j), c in candidates(T, g).items() if not _drove_off(g, T[i], T[j], parked or ())}, {}  # cut: the links taken away, from a track to the one that may go on from it
     links = _told(T, C, chains(T, g, C), g, cut, look)
     doubt = set(cut), set(cut.values())  # they went on, as one of the people found after, or came from one lost before
     links = _alone(T, links, g, cut)
