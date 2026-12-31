@@ -90,6 +90,21 @@ class LookTest(unittest.TestCase):
         self.assertEqual({i: [(q[0], round(q[2], 2)) for q in L] for i, L in k.seen.items()}, {"a": [(6, .5), (32, .5)], "b": [(6, .5)]})
         self.assertEqual((len(k.asked), k.watched), (2, set()))  # nobody left: no image is asked for
 
+    def test_the_ground_where_someone_was_is_not_them(self):
+        """A detector holds who left some seconds: meanwhile, the images taken where they were show nobody."""
+        k = Fake()
+        k.images, k.watched = {"front": {"a": Vector([1, 0]), "b": Vector([0, 1])}}, {"front"}
+        k.told("front", "b", 9, (.5, 0, .2, 1))
+        k.told("front", "a", 5, (0, 0, .2, 1))
+        for t in (4, 5, 7, 9):
+            k.glance("front", t)
+        latest = k.latest
+        k.latest = lambda camera: (k.told("front", "a", 5, (0, 0, .2, 1), ended=True), latest(camera))[1]  # told while an image is read
+        k.glance("front", 10)
+        self.assertEqual({i: [q[0] for q in L] for i, L in k.seen.items()}, {"a": [4, 5], "b": [4, 5, 7, 9, 10]})
+        k.told("front", "b", 3, (.5, 0, .2, 1), ended=True)
+        self.assertNotIn("b", k.seen)
+
     def test_a_camera_is_looked_at_while_someone_is_there(self):
         k = Fake()
         k.s["cross_look_seconds"], k.images = 0, {"front": {"a": Vector([1, 0])}}
